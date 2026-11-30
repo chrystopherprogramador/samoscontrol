@@ -183,7 +183,7 @@ public class EfiIntegration : IEfiIntegration
         var n = await Send(true, HttpMethod.Put, $"/v2/cobv/{txid}", body, ct);
         var payload = Json.Str(n["pixCopiaECola"]);
         string? image = null;
-        var locId = Json.Str(n["loc"]?["id"]);
+        var locId = Json.Str(Json.At(n, "loc.id"));
         if (locId != null)
         {
             try
@@ -244,11 +244,11 @@ public class EfiIntegration : IEfiIntegration
     /// <summary>Shared parsing for the banking_billet payload, whichever endpoint returned it (one-step create, or GET by id).</summary>
     private static EfiCharge ParseBilletCharge(string id, JsonNode? data)
     {
-        var billet = data?["payment"]?["banking_billet"]; // shape returned by GET /charge/{id}
+        var billet = Json.At(data, "payment.banking_billet"); // shape returned by GET /charge/{id}
         var pix = data?["pix"] ?? billet?["pix"]; // shape returned by POST /charge/one-step puts it straight on "data"
-        var status = Json.Str(data?["status"]) ?? Json.Str(data?["payment"]?["status"]);
+        var status = Json.Str(data?["status"]) ?? Json.Str(Json.At(data, "payment.status"));
         var link = Json.Str(data?["link"]) ?? Json.Str(data?["billet_link"]) ?? Json.Str(billet?["link"]);
-        var pdf = Json.Str(data?["pdf"]?["charge"]) ?? Json.Str(billet?["pdf"]?["charge"]);
+        var pdf = Json.Str(Json.At(data, "pdf.charge")) ?? Json.Str(Json.At(billet, "pdf.charge"));
         var barcode = Json.Str(data?["barcode"]) ?? Json.Str(billet?["barcode"]);
         return new EfiCharge(id, MapBilletStatus(status), link ?? pdf, Json.Str(pix?["qrcode"]), StripDataUri(Json.Str(pix?["qrcode_image"])), null, null, barcode, pdf);
     }
@@ -294,7 +294,7 @@ public class EfiIntegration : IEfiIntegration
         };
         var n = await Send(true, HttpMethod.Put, $"/v3/gn/pix/{idEnvio}", body, ct);
         return new EfiPixTransfer(Json.Str(n["idEnvio"]) ?? idEnvio, Json.Str(n["status"]) ?? "EM_PROCESSAMENTO", Json.Str(n["e2eId"]),
-            Json.Str(n["rejeicao"]?["motivo"]) ?? Json.Str(n["motivo"]) ?? Json.Str(n["mensagem"]) ?? Json.Str(n["detail"]));
+            Json.Str(Json.At(n, "rejeicao.motivo")) ?? Json.Str(n["motivo"]) ?? Json.Str(n["mensagem"]) ?? Json.Str(n["detail"]));
     }
 
     /// <summary>GET /v2/gn/pix/enviados/id-envio/{idEnvio} (scope gn.pix.send.read).</summary>
@@ -302,7 +302,7 @@ public class EfiIntegration : IEfiIntegration
     {
         var n = await Send(true, HttpMethod.Get, $"/v2/gn/pix/enviados/id-envio/{Uri.EscapeDataString(idEnvio)}", null, ct);
         return new EfiPixTransfer(Json.Str(n["idEnvio"]) ?? idEnvio, Json.Str(n["status"]) ?? "EM_PROCESSAMENTO", Json.Str(n["endToEndId"]) ?? Json.Str(n["e2eId"]),
-            Json.Str(n["rejeicao"]?["motivo"]) ?? Json.Str(n["motivo"]) ?? Json.Str(n["mensagem"]) ?? Json.Str(n["detail"]));
+            Json.Str(Json.At(n, "rejeicao.motivo")) ?? Json.Str(n["motivo"]) ?? Json.Str(n["mensagem"]) ?? Json.Str(n["detail"]));
     }
 
     public static string MapPixStatus(string? s) => s switch

@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -34,7 +34,7 @@ public class EfiTests
             else if (url.Contains("/v2/cobv/") && r.Method == HttpMethod.Put) json = """{"status":"ATIVA","pixCopiaECola":"00020126PIX","loc":{"id":77}}""";
             else if (url.Contains("/v2/loc/")) json = """{"imagemQrcode":"data:image/png;base64,QUJD"}""";
             else if (url.Contains("/v2/cobv/") && r.Method == HttpMethod.Get) json = """{"status":"CONCLUIDA","pix":[{"valor":"150.00","horario":"2030-01-02T10:00:00Z"}]}""";
-            else if (url.EndsWith("/charge/one-step")) json = """{"code":200,"data":{"charge_id":4321,"status":"waiting","link":"https://boleto/4321","barcode":"34191.79001 01043.510047 91020.150008 1 96610000019990","pix":{"qrcode":"00020126PIXBOLETO","qrcode_image":"data:image/png;base64,QkFS"}}}""";
+            else if (url.EndsWith("/charge/one-step")) json = """{"code":200,"data":{"charge_id":4321,"status":"waiting","payment":"banking_billet","link":"https://boleto/4321","barcode":"34191.79001 01043.510047 91020.150008 1 96610000019990","pix":{"qrcode":"00020126PIXBOLETO","qrcode_image":"data:image/png;base64,QkFS"}}}""";
             else json = "{}";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
