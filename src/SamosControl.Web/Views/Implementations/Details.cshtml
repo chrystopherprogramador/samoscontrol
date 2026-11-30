@@ -1,0 +1,89 @@
+@model Implementation
+@{
+    var p = (WorkProject)ViewBag.Project; ViewData["Title"] = p.Code + " · " + p.Name;
+    var cust = ViewBag.Customer as Customer; var fin = ViewBag.Fin as ImplFinancials; var stages = (List<WorkStage>)ViewBag.Stages; var tasks = (List<WorkTask>)ViewBag.Tasks;
+    var blockers = (List<ImplementationBlocker>)ViewBag.Blockers; var timing = ((double Total, double External, double Samos))ViewBag.Timing; var h = (ProjectHealth)ViewBag.Health;
+    var users = (Dictionary<int, string>)ViewBag.Users; var tpl = ViewBag.Template as ImplementationTemplate; var canManage = Perms.Has(Perm.ImplManage);
+}
+<div class="mb-2 small"><a asp-action="Index">← Implantações</a></div>
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" asp-controller="Documents" asp-action="Index" asp-route-implementationId="@Model.Id">Documentos</a>
+    <a class="btn btn-sm btn-outline-secondary" asp-controller="Meetings" asp-action="Index" asp-route-implementationId="@Model.Id">Reuniões</a>
+    <a class="btn btn-sm btn-outline-secondary" asp-controller="ProjectTools" asp-action="Gantt" asp-route-id="@Model.ProjectId">Cronograma</a>
+    @if (canManage)
+    {
+        <form method="post" asp-action="IssuePortal" asp-route-id="@Model.Id"><button class="btn btn-sm btn-outline-primary">Gerar link do portal do cliente</button></form>
+        <form method="post" asp-action="RevokePortal" asp-route-id="@Model.Id"><button class="btn btn-sm btn-outline-danger">Revogar links</button></form>
+    }
+</div>
+@if (TempData["PortalLink"] is string pl) { <div class="alert alert-info small">Link do portal (válido por tempo limitado, exibido uma única vez): <code>@pl</code></div> }
+<div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+    <div class="flex-grow-1"><div class="small text-muted">@p.Code @(tpl != null ? $"· template {tpl.Name} v{Model.TemplateVersion}" : "")</div><h5 class="mb-0">@p.Name</h5><div class="small text-muted">@cust?.Name</div></div>
+    <div class="text-end"><span class="badge @(h.Level == "Saudável" ? "bg-success" : h.Level == "Atenção" ? "bg-warning text-dark" : "bg-danger")">@h.Level</span> <span class="badge bg-primary">@Model.Status</span>
+        <div class="small">@h.Progress% concluído · @h.HoursSpent h de @h.HoursEstimated h</div></div>
+</div>
+@if (Model.PendingApproval) { <div class="alert alert-warning">Aguardando aprovação administrativa.</div> }
+<div class="row g-3 mb-3">
+    <div class="col-lg-4"><div class="card h-100"><div class="card-header">Condições comerciais (contrato assinado — somente leitura)</div><div class="card-body small">
+        @if (fin == null) { <span class="text-muted">Implantação manual, sem contrato vinculado.</span> }
+        else
+        {
+            <div>Valor: @fin.Gross.ToString("C", new System.Globalization.CultureInfo("pt-BR"))</div>
+            <div>Desconto: @fin.Discount.ToString("C", new System.Globalization.CultureInfo("pt-BR"))</div>
+            <div>Líquido: <strong>@fin.Net.ToString("C", new System.Globalization.CultureInfo("pt-BR"))</strong> em @fin.Installments parcela(s)</div>
+            <div>Mensalidade: @fin.Monthly.ToString("C", new System.Globalization.CultureInfo("pt-BR"))</div>
+            <div>Primeiro vencimento: @(fin.FirstDue?.ToString("dd/MM/yyyy") ?? "-")</div>
+            <div>Carência: @(fin.GraceStart?.ToString("dd/MM/yyyy") ?? "-") a @(fin.GraceEnd?.ToString("dd/MM/yyyy") ?? "-")</div>
+            <div class="text-muted mt-1">Fonte: @fin.Source</div>
+        }</div></div></div>
+    <div class="col-lg-4"><div class="card h-100"><div class="card-header">Prazos</div><div class="card-body small">
+        <div>Início previsto: @(Model.PlannedStart?.ToLocalTime().ToString("dd/MM/yyyy") ?? "-") · efetivo: @(Model.ActualStart?.ToLocalTime().ToString("dd/MM/yyyy") ?? "-")</div>
+        <div>Go-live previsto: @(Model.PlannedGoLive?.ToLocalTime().ToString("dd/MM/yyyy") ?? "-") · efetivo: @(Model.ActualGoLive?.ToLocalTime().ToString("dd/MM/yyyy") ?? "-")</div>
+        <div class="mt-2">Tempo total: <strong>@timing.Total.ToString("0.#") dias</strong></div>
+        <div>Aguardando externos: @timing.External.ToString("0.#") dias</div>
+        <div>Atribuível à SAMOS: <strong>@timing.Samos.ToString("0.#") dias</strong></div></div></div></div>
+    <div class="col-lg-4"><div class="card h-100"><div class="card-header">Ações</div><div class="card-body">
+        @if (canManage)
+        {
+            <form method="post" asp-action="SetStatus" asp-route-id="@Model.Id" class="d-flex gap-1 mb-2"><select name="status" class="form-select form-select-sm">@foreach (var s in Enum.GetValues<ImplementationStatus>()) { <option value="@s" selected="@(s == Model.Status)">@s</option> }</select><button class="btn btn-sm btn-outline-primary">Alterar</button></form>
+            @if (Model.ActualGoLive == null)
+            {
+                <form method="post" asp-action="GoLive" asp-route-id="@Model.Id" class="mb-1"><div class="d-flex gap-1"><input type="date" name="date" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" />
+                    <button class="btn btn-sm btn-success">Registrar go-live</button></div>
+                    @if (Perms.Has(Perm.ImplApprove)) { <div class="form-check small mt-1"><input type="checkbox" name="authorized" value="true" class="form-check-input" id="auth" /><label for="auth" class="form-check-label">Autorizar mesmo com pendências (auditado)</label></div> }</form>
+                <div class="small text-muted">O go-live não gera nem antecipa cobranças; vale o contrato assinado.</div>
+            }
+        }</div></div></div>
+</div>
+<div class="card mb-3"><div class="card-header">Etapas e atividades</div><div class="card-body">
+@foreach (var s in stages)
+{
+    var st = tasks.Where(t => t.StageId == s.Id).ToList(); var applicable = st.Where(t => !t.IsDismissed && t.Status != WorkStatus.Cancelled).ToList();
+    <div class="mb-3"><div class="fw-semibold">@s.Name <span class="small text-muted">@applicable.Count(t => t.Status == WorkStatus.Done)/@applicable.Count</span></div>
+    @foreach (var t in st)
+    {
+        <div class="d-flex gap-2 small border-bottom py-1 @(t.IsDismissed ? "text-muted" : "")"><div style="width:110px">@(t.IsDismissed ? "Dispensada" : t.Status)</div>
+            <div class="flex-grow-1"><a asp-controller="Projects" asp-action="Task" asp-route-id="@t.Id" class="text-decoration-none">@t.Title</a>@(t.IsRequired ? "" : " (opcional)")</div>
+            <div>@(t.AssigneeId.HasValue && users.TryGetValue(t.AssigneeId.Value, out var an) ? an : "")</div></div>
+    }</div>
+}
+</div></div>
+<div class="card"><div class="card-header">Bloqueios e pendências</div><div class="card-body">
+    <table class="table table-sm"><thead><tr><th>Categoria</th><th>Motivo</th><th>Início</th><th>Prazo</th><th>Situação</th><th></th></tr></thead><tbody>
+    @foreach (var b in blockers)
+    {
+        <tr><td>@b.Category</td><td>@b.Reason<div class="small text-muted">@b.Impact</div></td><td class="small">@b.StartedAt.ToLocalTime().ToString("dd/MM/yyyy")</td><td class="small">@(b.ExpectedAt?.ToLocalTime().ToString("dd/MM/yyyy") ?? "-")</td>
+            <td>@(b.ResolvedAt == null ? "Aberto" : "Resolvido em " + b.ResolvedAt.Value.ToLocalTime().ToString("dd/MM/yyyy"))</td>
+            <td>@if (b.ResolvedAt == null && canManage) { <form method="post" asp-action="ResolveBlocker" class="d-flex gap-1"><input type="hidden" name="id" value="@b.Id" /><input type="hidden" name="implId" value="@Model.Id" /><input name="resolution" class="form-control form-control-sm" placeholder="Resolução" /><button class="btn btn-sm btn-outline-success">Resolver</button></form> }</td></tr>
+    }
+    @if (blockers.Count == 0) { <tr><td colspan="6" class="text-muted">Nenhum bloqueio.</td></tr> }
+    </tbody></table>
+    @if (canManage)
+    {
+        <form method="post" asp-action="AddBlocker" asp-route-id="@Model.Id" class="row g-2">
+            <div class="col-md-3"><select name="category" class="form-select">@foreach (var c in Enum.GetValues<BlockerCategory>()) { <option value="@c">@c</option> }</select></div>
+            <div class="col-md-4"><input name="reason" class="form-control" placeholder="Motivo" required maxlength="500" /></div>
+            <div class="col-md-2"><input type="date" name="expected" class="form-control" /></div>
+            <div class="col-md-2"><input name="impact" class="form-control" placeholder="Impacto" /></div>
+            <div class="col-md-1"><button class="btn btn-outline-primary w-100">+</button></div></form>
+    }</div></div>

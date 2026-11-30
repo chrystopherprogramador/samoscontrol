@@ -8,7 +8,7 @@ public abstract class BaseEntity
 }
 
 public enum NotificationType { Info, Warning, Error, Success }
-public enum NotificationSource { Crm, Contract, Billing, Monitoring, Ai, Automation, System }
+public enum NotificationSource { Crm, Contract, Billing, Monitoring, Ai, Automation, System, Work }
 
 public class Notification : BaseEntity
 {

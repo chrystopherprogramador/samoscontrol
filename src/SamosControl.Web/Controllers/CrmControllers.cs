@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SamosControl.Application;
 using SamosControl.Domain;
@@ -242,6 +242,9 @@ public class CustomerForm
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public string? Document { get; set; }
+    public string? LegalRepresentative { get; set; }
+    public string? LegalRepresentativeDocument { get; set; }
+ public string? LegalRepresentativeRole { get; set; }
     public string? Email { get; set; }
     public string? Phone { get; set; }
     public string? WhatsApp { get; set; }
@@ -294,7 +297,7 @@ public class CustomersController : AppController
         if (c == null) return NotFound();
         return View("Form", new CustomerForm
         {
-            Id = c.Id, Name = c.Name, Document = c.Document, Email = c.Email, Phone = c.Phone, WhatsApp = c.WhatsApp, Address = c.Address,
+            Id = c.Id, Name = c.Name, Document = c.Document, LegalRepresentative = c.LegalRepresentative, LegalRepresentativeDocument = c.LegalRepresentativeDocument, LegalRepresentativeRole = c.LegalRepresentativeRole, Email = c.Email, Phone = c.Phone, WhatsApp = c.WhatsApp, Address = c.Address,
             City = c.City, State = c.State, PostalCode = c.PostalCode, Notes = c.Notes, IsActive = c.IsActive
         });
     }
@@ -315,7 +318,7 @@ public class CustomersController : AppController
     private static string? N(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static void Apply(Customer c, CustomerForm f)
     {
-        c.Name = f.Name.Trim().Truncate(200); c.Document = N(f.Document)?.Truncate(30); c.Email = N(f.Email)?.Truncate(200); c.Phone = N(f.Phone)?.Truncate(40);
+        c.Name = f.Name.Trim().Truncate(200); c.Document = N(f.Document)?.Truncate(30); c.LegalRepresentative = N(f.LegalRepresentative)?.Truncate(200); c.LegalRepresentativeDocument = N(f.LegalRepresentativeDocument)?.Truncate(30); c.LegalRepresentativeRole = N(f.LegalRepresentativeRole)?.Truncate(100); c.Email = N(f.Email)?.Truncate(200); c.Phone = N(f.Phone)?.Truncate(40);
         c.WhatsApp = N(f.WhatsApp)?.Truncate(40); c.Address = N(f.Address)?.Truncate(300); c.City = N(f.City)?.Truncate(100);
         c.State = N(f.State)?.ToUpperInvariant().Truncate(2); c.PostalCode = N(f.PostalCode)?.Truncate(10); c.Notes = N(f.Notes)?.Truncate(4000);
     }

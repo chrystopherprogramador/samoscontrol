@@ -27,6 +27,12 @@ public static class SettingKeys
     public const string OwnerPhone = "OWNER_PHONE";
     public const string OwnerEmail = "OWNER_EMAIL";
     public const string OwnerTitle = "OWNER_TITLE";
+    // Default contract terms (never invented: contracts that use these variables cannot be sent while they are empty)
+    public const string ContractLatePenalty = "CONTRACT_LATE_PENALTY_PERCENT", ContractInterest = "CONTRACT_INTEREST_PERCENT",
+        ContractAdjustIndex = "CONTRACT_ADJUST_INDEX", ContractAdjustMonths = "CONTRACT_ADJUST_MONTHS", ContractAdjustMin = "CONTRACT_ADJUST_MIN_PERCENT",
+        ContractNoticeDays = "CONTRACT_NOTICE_DAYS", ContractForum = "CONTRACT_FORUM", ContractDefaultStyle = "CONTRACT_DEFAULT_STYLE",
+        ContractVisual = "CONTRACT_VISUAL_JSON",
+ContractSuspensionDays = "CONTRACT_SUSPENSION_DAYS", ContractTerminationDays = "CONTRACT_TERMINATION_DAYS";
     // Repasse de comissões: "manual" (padrão) ou "efi" (Pix automático pela Efí)
     public const string PayoutMode = "PAYOUT_MODE";
     // Google scraper (endpoints are configurable: this project does not assume a specific scraper API)
@@ -73,6 +79,8 @@ public static class SettingKeys
     public const string EvolutionKey = "EVOLUTION_API_KEY";
     public const string EvolutionInstance = "EVOLUTION_INSTANCE";
     public const string EvolutionWebhookToken = "EVOLUTION_WEBHOOK_TOKEN";
+    // GitHub (Samos Projects)
+    public const string GitHubWebhookSecret = "GITHUB_WEBHOOK_SECRET";
     // IA
     public const string OllamaUrl = "OLLAMA_BASE_URL";
     public const string OllamaModel = "OLLAMA_MODEL";
@@ -144,7 +152,7 @@ public static class SettingKeys
 
     public static readonly HashSet<string> Secrets = new()
     {
-        GoogleApiKey, GoogleBasicPassword, AsaasKey, AsaasWebhookToken, EfiClientSecret, EfiCertBase64, EfiCertPassword, AxisEfiToken, EvolutionKey, EvolutionWebhookToken, SmtpPassword, OllamaApiKey, OpenClawToken, ElevenLabsKey, VoiceGoApiKey, VoiceGoStreamKey, VoiceWebhookToken
+        GoogleApiKey, GoogleBasicPassword, AsaasKey, AsaasWebhookToken, EfiClientSecret, EfiCertBase64, EfiCertPassword, AxisEfiToken, EvolutionKey, EvolutionWebhookToken, GitHubWebhookSecret, SmtpPassword, OllamaApiKey, OpenClawToken, ElevenLabsKey, VoiceGoApiKey, VoiceGoStreamKey, VoiceWebhookToken
     };
 }
 

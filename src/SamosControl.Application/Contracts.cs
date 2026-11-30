@@ -16,7 +16,9 @@ namespace SamosControl.Application;
 public record SignRequest(string Name, string? Document, string? Email, string? Phone, bool AcceptedTerms, string? Otp = null);
 public record SignResult(bool Success, string? Error, bool ContractCompleted);
 public record ContractTerms(decimal ImplementationValue, decimal Discount, int Installments, DateTime? FirstDue,
-    decimal MonthlyValue, DateTime? MonthlyStart, int? MonthlyMonths, BillingType BillingType);
+    decimal MonthlyValue, DateTime? MonthlyStart, int? MonthlyMonths, BillingType BillingType,
+    DateTime? GraceStart = null, DateTime? GraceEnd = null, string? SpecialConditions = null, string? ServicesDescription = null, string? Establishments = null,
+    int? ProductId = null, string? LinkedCnpjs = null, ContractParams? Params = null, string? ProductName = null);
 public record LinkSendResult(string Party, bool Sent, string Message);
 
 public static class DocumentUtil
@@ -90,12 +92,14 @@ public class ContractService
     private readonly IConfiguration _cfg;
     private readonly WhatsAppService _wa;
     private readonly ContractBillingService _billing;
+    private readonly VisualIdentityService _visual;
 
     static ContractService() { QuestPDF.Settings.License = LicenseType.Community; }
 
     public ContractService(AppDbContext db, SettingsService settings, FileStorage storage, AuditService audit, NotificationService notify, IConfiguration cfg,
-        WhatsAppService wa, ContractBillingService billing)
-    { _db = db; _settings = settings; _storage = storage; _audit = audit; _notify = notify; _cfg = cfg; _wa = wa; _billing = billing; }
+        WhatsAppService wa, ContractBillingService billing, VisualIdentityService visual, ImplementationService? implementations = null)
+    { _db = db; _settings = settings; _storage = storage; _audit = audit; _notify = notify; _cfg = cfg; _wa = wa; _billing = billing; _visual = visual; _impl = implementations; }
+    private readonly ImplementationService? _impl;
 
     public static string Sha256(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
     public static string Sha256(byte[] b) => Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
@@ -117,57 +121,194 @@ public class ContractService
     public static string Money(decimal v) =>
         "R$ " + v.ToString("N2", CultureInfo.InvariantCulture).Replace(",", "X").Replace(".", ",").Replace("X", ".");
 
-    public static string FinancialText(Contract k)
+    private static decimal? Dec(string? s) => decimal.TryParse((s ?? "").Trim().Replace("%", "").Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
+    private static int? Int(string? s) => int.TryParse((s ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    /// <summary>The raw facts of a contract (customer, company, terms, default clauses, seller). Single input of the template engine.</summary>
+    public ContractData BuildData(Customer? c, Contract k, Seller? seller, DateTime? asOf = null, ContractParams? templateParams = null)
     {
-        var lines = new List<string>();
-        var net = BillingPlan.NetImplementation(k);
-        if (k.ImplementationValue > 0)
+        var owner = OwnerInfo();
+        string? Opt(string key) => _settings.Get(key) is { Length: > 0 } v && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
+        var pr = ContractParameters.Resolve(ContractParameters.Global(_settings.Get), templateParams, ContractParams.FromJson(k.ParamsJson));
+        return new ContractData
         {
-            var parts = BillingPlan.Split(net, k.ImplementationInstallments);
-            var s = $"Implantação: valor de {Money(k.ImplementationValue)}";
-            if (k.DiscountValue > 0) s += $", com desconto negociado de {Money(k.DiscountValue)}, totalizando {Money(net)}";
-            s += parts.Length > 1
-                ? $", pago em {parts.Length} parcelas mensais de {Money(parts[0])}" + (parts.Distinct().Count() > 1 ? " (a primeira parcela absorve eventual diferença de centavos)" : "") + $", a primeira com vencimento em {k.ImplementationFirstDue:dd/MM/yyyy}."
-                : $", com vencimento em {k.ImplementationFirstDue:dd/MM/yyyy}.";
-            lines.Add(s);
-        }
-        if (k.MonthlyValue > 0)
-            lines.Add($"Mensalidade: {Money(k.MonthlyValue)} por mês, com primeiro vencimento em {k.MonthlyStart:dd/MM/yyyy} e demais no dia {k.MonthlyStart?.Day} de cada mês, " +
-                      (k.MonthlyMonths.HasValue ? $"por {k.MonthlyMonths} mês(es)." : "por prazo indeterminado."));
-        if (lines.Count == 0) lines.Add($"Valor: {Money(k.Value)}" + (k.DueDate.HasValue ? $", com vencimento em {k.DueDate:dd/MM/yyyy}." : "."));
-        lines.Add("Forma de pagamento: " + (k.BillingType == BillingType.Pix ? "PIX" : "boleto bancário") + ", por cobrança emitida pela CONTRATADA.");
-        return string.Join("\n", lines);
+            ContractId = k.Id, Title = k.Title, ContractDate = asOf ?? AppTime.Now.Date, CreatedDate = AppTime.ToLocal(k.CreatedAt).Date,
+            VerificationCode = k.VerificationCode, TemplateVersion = k.TemplateVersion,
+            CustomerName = c?.Name, CustomerDocument = c?.Document,
+            CustomerAddress = string.Join(", ", new[] { c?.Address, c?.City, c?.State }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } ad ? ad : null,
+            CustomerEmail = c?.Email, CustomerPhone = c?.WhatsApp ?? c?.Phone,
+            CustomerRepresentative = c?.LegalRepresentative, CustomerRepresentativeDocument = c?.LegalRepresentativeDocument, CustomerRepresentativeRole = c?.LegalRepresentativeRole,
+            LinkedCnpjs = k.LinkedCnpjs, ProductId = k.ProductId,
+            CompanyName = Opt(SettingKeys.CompanyName) ?? "Samos", CompanyDocument = Opt(SettingKeys.CompanyDocument), CompanyAddress = Opt(SettingKeys.CompanyAddress),
+            CompanyEmail = Opt(SettingKeys.OwnerEmail), CompanyPhone = owner.Phone,
+            CompanyRepresentative = owner.Name, CompanyRepresentativeDocument = owner.Document, CompanyRepresentativeTitle = Opt(SettingKeys.OwnerTitle) ?? "representante legal",
+            ProductName = k.ServiceName, ServicesDescription = k.ServicesDescription, Establishments = k.Establishments, SpecialConditions = k.SpecialConditions,
+            Value = k.Value, DueDate = k.DueDate,
+            ImplementationValue = k.ImplementationValue, Discount = k.DiscountValue, Installments = Math.Max(1, k.ImplementationInstallments), ImplementationFirstDue = k.ImplementationFirstDue,
+            MonthlyValue = k.MonthlyValue, MonthlyStart = k.MonthlyStart, MonthlyMonths = k.MonthlyMonths, BillingType = k.BillingType,
+            GraceStart = k.GraceStart, GraceEnd = k.GraceEnd,
+            Params = pr, LatePenaltyPercent = pr.LatePenalty, InterestPercent = pr.Interest, AdjustmentMinPercent = pr.AdjustMin, AdjustmentIndex = pr.AdjustIndex,
+            AdjustmentMonths = pr.AdjustMonths, NoticeDays = pr.NoticeDays, Forum = pr.Forum, SuspensionDays = pr.SuspensionDays, TerminationDays = pr.TerminationDays,
+            SellerName = seller?.Name, SellerDocument = seller?.Document, SellerEmail = seller?.Email, SellerAddress = seller?.Address,
+            SellerPix = string.IsNullOrWhiteSpace(seller?.PixKey) ? null : $"{seller!.PixKey} ({seller.PixKeyType ?? "chave Pix"})",
+            SellerImplementationPercent = seller?.ImplementationPercent, SellerMonthlyPercent = seller?.MonthlyPercent, SellerCommissionMonths = seller?.MonthlyCommissionMonths
+        };
     }
 
-    public Dictionary<string, string> BuildValues(Customer? c, Contract k, Seller? seller = null)
+    /// <summary>Resolves the template of a contract with the current data and the current visual identity. Nothing is persisted.</summary>
+    private async Task<(ContractSnapshot Snapshot, TemplateResolution Resolution)> BuildSnapshotAsync(Contract c, DateTime? asOf = null)
     {
-        var net = BillingPlan.NetImplementation(k);
-        var inst = BillingPlan.Split(net, k.ImplementationInstallments);
-        var owner = OwnerInfo();
-        return new Dictionary<string, string>
+        var customer = c.Customer ?? (c.CustomerId.HasValue ? await _db.Customers.FindAsync(c.CustomerId.Value) : null);
+        var seller = c.SellerId.HasValue ? await _db.Sellers.FindAsync(c.SellerId.Value) : null;
+        var data = BuildData(customer, c, seller, asOf, await TemplateParamsAsync(c.TemplateId));
+        var res = ResolveBody(c.SourceBody ?? c.RenderedText, data);
+        var design = await _visual.ResolveCurrentAsync(c.StyleKey);
+        return (MakeSnapshot(c, data, res.Text, design), res);
+    }
+
+    private static TemplateResolution ResolveBody(string body, ContractData d) => ContractTemplateEngine.Resolve(ContractValues.ComposeBody(body, d), ContractValues.Build(d));
+
+    private async Task<ContractParams?> TemplateParamsAsync(int? templateId) =>
+        templateId.HasValue && await _db.ContractTemplates.FindAsync(templateId.Value) is { } t ? ContractParams.FromJson(t.ParamsJson) : null;
+
+    private static ContractSnapshot MakeSnapshot(Contract c, ContractData data, string text, DocDesign design) => new()
+    {
+        ContractId = c.Id, Revision = c.Revision, Kind = c.Kind, Title = c.Title, VerificationCode = c.VerificationCode ?? "", TemplateId = c.TemplateId,
+        TemplateVersion = c.TemplateVersion, StyleKey = design.StyleKey, Text = text, Data = data, Design = design,
+        Parties = c.Parties.OrderBy(p => p.Id).Select(p => new SnapshotParty { Role = p.Role, Name = p.Name, Document = p.Document, Email = p.Email, Phone = p.Phone, IsCompany = IsCompanyParty(p) }).ToList()
+    };
+
+    /// <summary>Same resolver as the PDF; fills only the volatile values (status, hash, signatures) from mutable metadata.</summary>
+    public static string DisplayText(Contract c, ContractSnapshot? snap = null)
+    {
+        var text = (snap ?? ContractSnapshot.FromJson(c.SnapshotJson))?.Text ?? c.RenderedText;
+        if (!ContractTemplateEngine.HasVolatile(text)) return text;
+        string Sig(ContractParty? p) => p == null ? "Não aplicável" : p.Signature is { } s ? $"Assinado em {AppTime.ToLocal(s.SignedAt):dd/MM/yyyy HH:mm}" : "Pendente";
+        var vals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["EMPRESA_ENDERECO"] = _settings.Get(SettingKeys.CompanyAddress) ?? "",
-            ["REPRESENTANTE_NOME"] = owner.Name, ["REPRESENTANTE_CPF"] = owner.Document ?? "", ["REPRESENTANTE_CARGO"] = _settings.Get(SettingKeys.OwnerTitle) ?? "representante legal",
-            ["VENDEDOR_NOME"] = seller?.Name ?? "", ["VENDEDOR_CPF_CNPJ"] = seller?.Document ?? "", ["VENDEDOR_EMAIL"] = seller?.Email ?? "",
-            ["VENDEDOR_ENDERECO"] = seller?.Address ?? "",
-            ["VENDEDOR_PIX"] = string.IsNullOrWhiteSpace(seller?.PixKey) ? "a ser informada pelo PARCEIRO" : $"{seller!.PixKey} ({seller.PixKeyType ?? "chave Pix"})",
-            ["COMISSAO_IMPLANTACAO"] = (seller?.ImplementationPercent ?? 0).ToString("0.##", Br) + "%",
-            ["COMISSAO_MENSALIDADE"] = (seller?.MonthlyPercent ?? 0).ToString("0.##", Br) + "%",
-            ["COMISSAO_PRAZO"] = seller?.MonthlyCommissionMonths is { } m ? $"pelos primeiros {m} mês(es) de cada cliente" : "enquanto o cliente permanecer ativo e adimplente",
-            ["CLIENTE_NOME"] = c?.Name ?? "", ["CLIENTE_CPF_CNPJ"] = c?.Document ?? "",
-            ["CLIENTE_ENDERECO"] = string.Join(", ", new[] { c?.Address, c?.City, c?.State }.Where(x => !string.IsNullOrWhiteSpace(x))),
-            ["CLIENTE_EMAIL"] = c?.Email ?? "",
-            ["EMPRESA_NOME"] = _settings.Get(SettingKeys.CompanyName) ?? "Samos", ["EMPRESA_CNPJ"] = _settings.Get(SettingKeys.CompanyDocument) ?? "",
-            ["SERVICO"] = k.ServiceName ?? "", ["VALOR"] = Money(k.Value),
-            ["VENCIMENTO"] = k.DueDate?.ToString("dd/MM/yyyy") ?? "", ["DATA_CONTRATO"] = AppTime.Now.ToString("dd/MM/yyyy"),
-            ["VALOR_IMPLANTACAO"] = Money(k.ImplementationValue), ["DESCONTO"] = Money(k.DiscountValue), ["VALOR_IMPLANTACAO_LIQUIDO"] = Money(net),
-            ["PARCELAS_IMPLANTACAO"] = k.ImplementationInstallments.ToString(), ["VALOR_PARCELA_IMPLANTACAO"] = Money(inst[0]),
-            ["PRIMEIRO_VENCIMENTO_IMPLANTACAO"] = k.ImplementationFirstDue?.ToString("dd/MM/yyyy") ?? "",
-            ["VALOR_MENSALIDADE"] = Money(k.MonthlyValue), ["INICIO_MENSALIDADE"] = k.MonthlyStart?.ToString("dd/MM/yyyy") ?? "",
-            ["DIA_VENCIMENTO"] = k.MonthlyStart?.Day.ToString() ?? "", ["PRAZO_MESES"] = k.MonthlyMonths?.ToString() ?? "indeterminado",
-            ["FORMA_PAGAMENTO"] = k.BillingType == BillingType.Pix ? "PIX" : "boleto bancário",
-            ["CONDICOES_FINANCEIRAS"] = FinancialText(k), ["CODIGO_VERIFICACAO"] = k.VerificationCode ?? ""
+            ["contrato_status"] = c.Status switch { ContractStatus.Assinado => "Assinado", ContractStatus.AguardandoAssinatura => "Aguardando assinatura", ContractStatus.Cancelado => "Cancelado", ContractStatus.Substituido => "Substituído", _ => "Rascunho" },
+            ["contrato_hash"] = c.DocumentHash ?? "gerado ao enviar para assinatura",
+            ["contratante_assinatura_status"] = Sig(c.Parties.OrderBy(p => p.Id).FirstOrDefault(p => !IsCompanyParty(p))),
+            ["contratada_assinatura_status"] = Sig(c.Parties.OrderBy(p => p.Id).FirstOrDefault(IsCompanyParty)),
+            ["contrato_cancelamento"] = c.CancelledAt.HasValue ? ContractFormat.Date(AppTime.ToLocal(c.CancelledAt.Value)) : "—",
+            ["vigencia_inicio"] = c.SignedAt.HasValue ? ContractFormat.Date(AppTime.ToLocal(c.SignedAt.Value)) : "data da última assinatura"
         };
+        return ContractTemplateEngine.ResolveVolatile(text, vals);
+    }
+
+    /// <summary>True when the protected content is exactly what was hashed when the contract was sent.</summary>
+    public static bool HashMatches(Contract c)
+    {
+        if (c.SnapshotJson == null) return ComputeHash(c) == c.DocumentHash;
+        if (Sha256(c.SnapshotJson) != c.DocumentHash) return false;
+        return ContractSnapshot.FromJson(c.SnapshotJson) is { } s && s.Text == c.RenderedText;
+    }
+
+    private async Task<PdfContext> MakeContextAsync(Contract c, ContractSnapshot snap, bool evidence, string? banner)
+    {
+        var assets = new Dictionary<string, byte[]>();
+        foreach (var a in new[] { snap.Design.Logo, snap.Design.WatermarkAsset })
+            if (a != null && !assets.ContainsKey(a.Path) && await _visual.ReadAssetAsync(a) is { } bytes) assets[a.Path] = bytes;
+        var url = VerifyUrl(c.VerificationCode);
+        return new PdfContext
+        {
+            Contract = c, Snapshot = snap, Assets = assets, IncludeEvidence = evidence, Banner = banner, DocumentHash = c.DocumentHash ?? "",
+            VerifyUrl = Uri.TryCreate(url, UriKind.Absolute, out _) ? url : "", BodyText = DisplayText(c, snap)
+        };
+    }
+
+    /// <summary>PDF built from the frozen snapshot (or, for drafts and legacy contracts, from the live data).</summary>
+    private async Task<byte[]> BuildPdfAsync(Contract c, bool includeEvidence)
+    {
+        var snap = ContractSnapshot.FromJson(c.SnapshotJson);
+        if (snap == null)
+        {
+            snap = (await BuildSnapshotAsync(c)).Snapshot;
+            // legacy contracts that were already sent keep the plain institutional look, whatever the current identity is
+            if (c.Status != ContractStatus.Rascunho) snap.Design = VisualIdentityService.Resolve(new VisualSettings(), DocumentStyles.Institucional);
+            if (c.Status != ContractStatus.Rascunho) snap.Text = c.RenderedText;
+        }
+        return ContractPdf.Build(await MakeContextAsync(c, snap, includeEvidence, null));
+    }
+
+    public record PreviewResult(TemplateResolution Resolution, string Html, byte[]? Pdf, IList<byte[]>? Images, bool Demo);
+
+    /// <summary>Preview for the template editor / identity page. Demo data is labelled as such; a real customer uses real registry data.</summary>
+    public async Task<PreviewResult> PreviewAsync(string body, string? styleKey, int? customerId, VisualSettings? visual = null, string output = "html")
+    {
+        var customer = customerId.HasValue ? await _db.Customers.FindAsync(customerId.Value) ?? throw new KeyNotFoundException("Cliente não encontrado.") : null;
+        var demo = customer == null;
+        var k = new Contract
+        {
+            Id = 0, Title = demo ? "Contrato de demonstração" : "Pré-visualização do contrato", Status = ContractStatus.Rascunho, VerificationCode = "0000-0000-0000", Kind = KindService,
+            ServiceName = demo ? "Samos Sistemas (demonstração)" : "Produto de exemplo", ServicesDescription = "Licença de uso, implantação, treinamento e suporte técnico (texto de demonstração).",
+            Establishments = demo ? "Matriz e 1 filial (demonstração)" : null, ImplementationValue = 2000, DiscountValue = 500, ImplementationInstallments = 1,
+            ImplementationFirstDue = AppTime.Now.Date.AddDays(10), MonthlyValue = 500, MonthlyStart = AppTime.Now.Date.AddMonths(1), BillingType = BillingType.Pix, TemplateVersion = 1, StyleKey = styleKey
+        };
+        var data = BuildData(customer, k, null);
+        if (demo)
+        {
+            data.CustomerName = "CLIENTE DEMONSTRAÇÃO LTDA"; data.CustomerDocument = "11222333000181"; data.CustomerAddress = "Rua Exemplo, 100, Centro, Cidade, UF";
+            data.CustomerEmail = "contato@demonstracao.example"; data.CustomerPhone = "11999990000"; data.CustomerRepresentative = "Fulano de Tal"; data.CustomerRepresentativeDocument = "52998224725";
+            data.SpecialConditions = "Isenção parcial da implantação (demonstração).";
+        }
+        data.SellerName ??= demo ? "Vendedor Demonstração" : null;
+        var res = ResolveBody(body, data);
+        var design = visual != null ? VisualIdentityService.Resolve(VisualIdentityService.Clamp(visual), VisualIdentityService.Normalize(styleKey) ?? await _visual.DefaultStyleAsync()) : await _visual.ResolveCurrentAsync(styleKey);
+        var snap = MakeSnapshot(k, data, res.Text, design);
+        snap.Parties = new() { new() { Role = RoleClient, Name = data.CustomerName ?? "", Document = data.CustomerDocument }, new() { Role = RoleCompany, Name = data.CompanyRepresentative ?? "", IsCompany = true } };
+        k.Parties = new() { new() { Id = 1, Role = RoleClient, Name = data.CustomerName ?? "", Document = data.CustomerDocument }, new() { Id = 2, Role = RoleCompany, Name = data.CompanyRepresentative ?? "", Document = data.CompanyRepresentativeDocument } };
+        var html = ContractMarkdown.ToHtml(DisplayText(k, snap));
+        if (output == "html") return new(res, html, null, null, demo);
+        var ctx = await MakeContextAsync(k, snap, false, demo ? "DEMONSTRAÇÃO" : "PRÉ-VISUALIZAÇÃO");
+        return output == "images" ? new(res, html, null, ContractPdf.RenderImages(ctx), demo) : new(res, html, ContractPdf.Build(ctx), null, demo);
+    }
+
+    /// <summary>Validates and copies the negotiated terms (and product/scope/overrides) onto a contract.</summary>
+    private async Task ApplyTermsAsync(Contract contract, ContractTerms terms)
+    {
+        ValidateTerms(terms);
+        contract.ImplementationValue = terms.ImplementationValue; contract.DiscountValue = terms.Discount;
+        contract.ImplementationInstallments = Math.Max(1, terms.Installments); contract.ImplementationFirstDue = terms.FirstDue;
+        contract.MonthlyValue = terms.MonthlyValue; contract.MonthlyStart = terms.MonthlyStart; contract.MonthlyMonths = terms.MonthlyMonths;
+        contract.BillingType = terms.BillingType;
+        contract.GraceStart = terms.GraceStart; contract.GraceEnd = terms.GraceEnd;
+        string? N(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        contract.SpecialConditions = N(terms.SpecialConditions);
+        contract.Establishments = N(terms.Establishments);
+        contract.LinkedCnpjs = N(terms.LinkedCnpjs);
+        contract.ServicesDescription = N(terms.ServicesDescription);
+        if (terms.ProductId.HasValue)
+        {
+            var p = await _db.ContractProducts.FindAsync(terms.ProductId.Value) ?? throw new ArgumentException("Produto não encontrado no catálogo.");
+            contract.ProductId = p.Id;
+            contract.ServiceName = N(terms.ProductName) ?? p.Name;
+            contract.ServicesDescription ??= N(p.Description);
+        }
+        else
+        {
+            contract.ProductId = null;
+            if (N(terms.ProductName) is { } pn) contract.ServiceName = pn;
+        }
+        if (terms.Params != null) contract.ParamsJson = terms.Params.ToJson();
+    }
+
+    /// <summary>Edits a draft in place (never a contract already sent). Dates and values are only changed by what the user submits.</summary>
+    public async Task UpdateDraftAsync(int id, ContractTerms terms, string? title, string? userName = null)
+    {
+        var c = await _db.Contracts.Include(x => x.Parties).FirstOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
+        if (c.Status != ContractStatus.Rascunho) throw new InvalidOperationException("Só é possível editar contratos em rascunho. Para contratos enviados, crie uma revisão.");
+        if (c.Kind != KindService) throw new InvalidOperationException("Edição disponível apenas para contratos de serviço.");
+        var before = $"impl={c.ImplementationValue}; desc={c.DiscountValue}; mens={c.MonthlyValue}; 1ºvenc={c.MonthlyStart:yyyy-MM-dd}; carência={c.GraceStart:yyyy-MM-dd}..{c.GraceEnd:yyyy-MM-dd}";
+        await ApplyTermsAsync(c, terms);
+        if (!string.IsNullOrWhiteSpace(title)) c.Title = title.Trim();
+        c.Value = BillingPlan.NetImplementation(c) + (terms.MonthlyMonths.HasValue ? terms.MonthlyValue * terms.MonthlyMonths.Value : 0);
+        var customer = c.CustomerId.HasValue ? await _db.Customers.FindAsync(c.CustomerId.Value) : null;
+        var seller = c.SellerId.HasValue ? await _db.Sellers.FindAsync(c.SellerId.Value) : null;
+        c.RenderedText = ResolveBody(c.SourceBody ?? c.RenderedText, BuildData(customer, c, seller, null, await TemplateParamsAsync(c.TemplateId))).Text;
+        _db.ContractEvents.Add(new ContractEvent { ContractId = id, Type = "RASCUNHO_EDITADO", Details = "Condições do rascunho alteradas pelo administrador." });
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync("contracts", "update_draft", "Contract", id, oldData: before, newData: $"impl={c.ImplementationValue}; desc={c.DiscountValue}; mens={c.MonthlyValue}; 1ºvenc={c.MonthlyStart:yyyy-MM-dd}; carência={c.GraceStart:yyyy-MM-dd}..{c.GraceEnd:yyyy-MM-dd}", userName: userName);
     }
 
     public static void ValidateTerms(ContractTerms t)
@@ -181,6 +322,15 @@ public class ContractService
         }
         if (t.MonthlyValue > 0 && t.MonthlyStart is null) throw new ArgumentException("Informe o primeiro vencimento da mensalidade.");
         if (t.MonthlyMonths is < 1 or > 120) throw new ArgumentException("Prazo da mensalidade: de 1 a 120 meses (ou vazio para indeterminado).");
+        if (t.GraceEnd.HasValue)
+        {
+            if (t.GraceStart.HasValue && t.GraceStart > t.GraceEnd) throw new ArgumentException("Carência: o início não pode ser posterior ao fim.");
+            if (t.ImplementationValue - t.Discount > 0 && t.FirstDue.HasValue && t.FirstDue.Value.Date <= t.GraceEnd.Value.Date)
+                throw new ArgumentException("O primeiro vencimento da implantação deve ser posterior ao fim da carência financeira.");
+            if (t.MonthlyValue > 0 && t.MonthlyStart.HasValue && t.MonthlyStart.Value.Date <= t.GraceEnd.Value.Date)
+                throw new ArgumentException("O primeiro vencimento da mensalidade deve ser posterior ao fim da carência financeira.");
+        }
+        if (t.SpecialConditions is { Length: > 4000 }) throw new ArgumentException("Condições especiais: máximo de 4.000 caracteres.");
     }
 
     public record OwnerData(string Name, string? Document, string? Phone, string? Email, bool Configured);
@@ -221,19 +371,16 @@ public class ContractService
         {
             Title = string.IsNullOrWhiteSpace(title) ? $"{t.Name} - {c.Name}" : title.Trim(), TemplateId = t.Id, CustomerId = c.Id,
             ServiceName = service, Value = value, DueDate = due, VerificationCode = NewVerificationCode(), Kind = KindService,
-            SellerId = seller?.Id, ImplementationCommissionPercent = seller?.ImplementationPercent ?? 0, MonthlyCommissionPercent = seller?.MonthlyPercent ?? 0
+            SellerId = seller?.Id, ImplementationCommissionPercent = seller?.ImplementationPercent ?? 0, MonthlyCommissionPercent = seller?.MonthlyPercent ?? 0,
+            SourceBody = t.Body, TemplateVersion = t.Version, StyleKey = t.StyleKey
         };
         if (seller != null && c.SellerId is null) c.SellerId = seller.Id; // the client joins the seller's carteira
         if (terms != null)
         {
-            ValidateTerms(terms);
-            contract.ImplementationValue = terms.ImplementationValue; contract.DiscountValue = terms.Discount;
-            contract.ImplementationInstallments = Math.Max(1, terms.Installments); contract.ImplementationFirstDue = terms.FirstDue;
-            contract.MonthlyValue = terms.MonthlyValue; contract.MonthlyStart = terms.MonthlyStart; contract.MonthlyMonths = terms.MonthlyMonths;
-            contract.BillingType = terms.BillingType;
+            await ApplyTermsAsync(contract, terms);
             if (value <= 0) contract.Value = BillingPlan.NetImplementation(contract) + (terms.MonthlyMonths.HasValue ? terms.MonthlyValue * terms.MonthlyMonths.Value : 0);
         }
-        contract.RenderedText = Render(t.Body, BuildValues(c, contract, seller));
+        contract.RenderedText = ResolveBody(t.Body, BuildData(c, contract, seller, null, ContractParams.FromJson(t.ParamsJson))).Text;
         contract.Parties.Add(new ContractParty
         {
             Role = RoleClient, Name = c.Name, Document = c.Document, Email = c.Email, Phone = c.WhatsApp ?? c.Phone, Token = NewToken()
@@ -242,6 +389,9 @@ public class ContractService
         contract.Events.Add(new ContractEvent { Type = "CRIADO", Details = ownerOk ? null : "Representante da empresa não configurado: o contrato não terá a assinatura da CONTRATADA." });
         _db.Contracts.Add(contract);
         await _db.SaveChangesAsync();
+        // the contract number only exists now: resolve again so {contrato_id} is filled
+        contract.RenderedText = ResolveBody(t.Body, BuildData(c, contract, seller, null, ContractParams.FromJson(t.ParamsJson))).Text;
+        await _db.SaveChangesAsync();
         await _audit.LogAsync("contracts", "create", "Contract", contract.Id, newData: contract.Title);
         return contract;
     }
@@ -249,7 +399,7 @@ public class ContractService
     /// <summary>Partnership contract between the company and a seller (commission terms). It generates no charges.</summary>
     public static bool IsPartnershipTemplate(ContractTemplate t) =>
         t.Name == DbInitializer.PartnershipTemplateName ||
-        (Regex.IsMatch(t.Body, @"\{\{\s*VENDEDOR_", RegexOptions.IgnoreCase) && !Regex.IsMatch(t.Body, @"\{\{\s*CLIENTE_", RegexOptions.IgnoreCase));
+        (Regex.IsMatch(t.Body, @"\{\{?\s*VENDEDOR_", RegexOptions.IgnoreCase) && !Regex.IsMatch(t.Body, @"\{\{?\s*(CLIENTE_|CONTRATANTE_)", RegexOptions.IgnoreCase));
 
     public async Task<Contract> CreatePartnershipAsync(int templateId, int sellerId, string? title = null)
     {
@@ -260,14 +410,16 @@ public class ContractService
         var contract = new Contract
         {
             Title = string.IsNullOrWhiteSpace(title) ? $"Parceria comercial - {s.Name}" : title.Trim(), TemplateId = t.Id, ServiceName = "Parceria comercial (vendas)", VerificationCode = NewVerificationCode(), Kind = KindPartnership,
-            SellerId = s.Id, ImplementationCommissionPercent = s.ImplementationPercent, MonthlyCommissionPercent = s.MonthlyPercent, BillingClosed = true
+            SellerId = s.Id, ImplementationCommissionPercent = s.ImplementationPercent, MonthlyCommissionPercent = s.MonthlyPercent, BillingClosed = true,
+            SourceBody = t.Body, TemplateVersion = t.Version, StyleKey = t.StyleKey
         };
-        contract.RenderedText = Render(t.Body, BuildValues(null, contract, s));
+        contract.RenderedText = ContractTemplateEngine.Resolve(t.Body, ContractValues.Build(BuildData(null, contract, s))).Text;
         contract.Parties.Add(new ContractParty { Role = RoleSeller, Name = s.Name, Document = s.Document, Email = s.Email, Phone = s.Phone, Token = NewToken() });
         var ownerOk = EnsureOwnerParty(contract);
         contract.Events.Add(new ContractEvent { Type = "CRIADO", Details = ownerOk ? null : "Representante da empresa não configurado." });
         _db.Contracts.Add(contract);
         await _db.SaveChangesAsync();
+        contract.RenderedText = ContractTemplateEngine.Resolve(t.Body, ContractValues.Build(BuildData(null, contract, s))).Text;
         s.PartnerContractId = contract.Id;
         await _db.SaveChangesAsync();
         await _audit.LogAsync("contracts", "create_partnership", "Contract", contract.Id, newData: s.Name);
@@ -295,24 +447,97 @@ public class ContractService
     public string SigningUrl(string token) => $"{(_cfg["APP_URL"] ?? "").TrimEnd('/')}/sign/{token}";
     public string VerifyUrl(string? code) => $"{(_cfg["APP_URL"] ?? "").TrimEnd('/')}/verify/{code}";
 
-    /// <summary>Locks the document (hash) and sends the signing link to every signer's WhatsApp.</summary>
-    public async Task<List<LinkSendResult>> SendForSignatureAsync(int id)
+    /// <summary>Pre-signature checklist for a draft (same rules the backend enforces when sending).</summary>
+    public async Task<ValidationReport> ValidateAsync(int id)
     {
-        var c = await _db.Contracts.Include(x => x.Parties).FirstOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
+        var c = await _db.Contracts.Include(x => x.Parties).Include(x => x.Customer).FirstOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
+        var (snap, res) = await BuildSnapshotAsync(c);
+        var parties = c.Parties.ToList();
+        if (c.Status == ContractStatus.Rascunho && !parties.Any(IsCompanyParty) && OwnerInfo() is { Configured: true } o) // in-memory only: the signer is added when sending
+            parties.Add(new ContractParty { Role = c.Kind == KindPartnership ? RoleCompanyPartnership : RoleCompany, Name = o.Name, Document = o.Document, Phone = o.Phone, Token = "-" });
+        return await ValidateCoreAsync(c, snap, res, parties);
+    }
+
+    private async Task<ValidationReport> ValidateCoreAsync(Contract c, ContractSnapshot snap, TemplateResolution res, IReadOnlyList<ContractParty>? parties = null)
+    {
+        var logoMissing = snap.Design.Logo != null && await _visual.ReadAssetAsync(snap.Design.Logo) == null;
+        return ContractValidator.Validate(new ValidatorInput(c, snap.Data, res, parties ?? c.Parties.ToList(), AppTime.Now.Date, OwnerInfo().Configured, logoMissing, snap.Design.Logo != null));
+    }
+
+    /// <summary>Locks the document (hash) and sends the signing link to every signer's WhatsApp.</summary>
+    public async Task<List<LinkSendResult>> SendForSignatureAsync(int id, bool confirmWarnings = false)
+    {
+        var c = await _db.Contracts.Include(x => x.Parties).Include(x => x.Customer).FirstOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
         if (c.Status != ContractStatus.Rascunho) throw new InvalidOperationException("O contrato não está em rascunho.");
         EnsureOwnerParty(c); // contracts drafted before the owner was configured still get the company signature
         if (c.Parties.Count == 0) throw new InvalidOperationException("Adicione ao menos uma parte signatária.");
         c.VerificationCode ??= NewVerificationCode();
-        c.DocumentHash = ComputeHash(c);
+
+        // Freeze the protected content: resolved text, parties, terms, template version, design and asset references.
+        var (snap, res) = await BuildSnapshotAsync(c);
+        var report = await ValidateCoreAsync(c, snap, res);
+        if (!report.CanSend) throw new ContractValidationException("Não é possível enviar para assinatura. " + report.Describe(), report);
+        if (report.NeedsConfirmation && !confirmWarnings)
+            throw new ContractValidationException("Há advertências que exigem revisão e confirmação antes do envio. " + report.Describe(Severity.Warning), report);
+        c.RenderedText = res.Text;
+        c.SnapshotJson = snap.ToJson();
+        c.DocumentHash = Sha256(c.SnapshotJson);
+        c.StyleKey = snap.Design.StyleKey;
         c.Status = ContractStatus.AguardandoAssinatura;
         c.SentAt = DateTime.UtcNow;
+        var original = await BuildPdfAsync(c, includeEvidence: false); // the exact document presented for acceptance
+        c.OriginalPdfPath = $"contracts/{c.Id}/contrato-{c.Id}-original.pdf";
+        await _storage.SaveAsync(c.OriginalPdfPath, original);
+        c.OriginalPdfHash = Sha256(original);
         _db.ContractEvents.Add(new ContractEvent { ContractId = id, Type = "ENVIADO_PARA_ASSINATURA", Details = "hash=" + c.DocumentHash });
+        if (c.PreviousContractId is { } prevId && await _db.Contracts.FindAsync(prevId) is { } prev && prev.Status is not (ContractStatus.Cancelado or ContractStatus.Substituido))
+        {
+            prev.Status = ContractStatus.Substituido; prev.BillingClosed = true; prev.CancelledAt ??= null;
+            _db.ContractEvents.Add(new ContractEvent { ContractId = prev.Id, Type = "SUBSTITUIDO", Details = $"Substituído pelo contrato nº {c.Id:D5} (revisão {c.Revision})" });
+        }
         await _db.SaveChangesAsync();
         await _audit.LogAsync("contracts", "send_for_signature", "Contract", id, newData: c.DocumentHash);
 
         var results = new List<LinkSendResult>();
         foreach (var p in c.Parties.OrderBy(x => x.Id)) results.Add(await SendLinkAsync(c, p));
         return results;
+    }
+
+    /// <summary>
+    /// Any material change after sending creates a NEW contract (revision + 1) that must be accepted again; the previous one becomes
+    /// "Substituído" only when the new one is sent, so a draft revision never invalidates a contract in force.
+    /// </summary>
+    public async Task<Contract> CreateRevisionAsync(int contractId, ContractTerms? terms = null, string? userName = null)
+    {
+        var o = await _db.Contracts.Include(x => x.Parties).FirstOrDefaultAsync(x => x.Id == contractId) ?? throw new KeyNotFoundException();
+        if (o.Status is ContractStatus.Rascunho or ContractStatus.Cancelado or ContractStatus.Substituido) throw new InvalidOperationException("Só é possível revisar contratos enviados para assinatura ou assinados.");
+        if (o.Kind != KindService) throw new InvalidOperationException("Revisão disponível apenas para contratos de serviço.");
+        if (await _db.Contracts.AnyAsync(x => x.PreviousContractId == contractId && x.Status != ContractStatus.Cancelado)) throw new InvalidOperationException("Já existe uma revisão em andamento para este contrato.");
+        var n = new Contract
+        {
+            Title = o.Title, TemplateId = o.TemplateId, CustomerId = o.CustomerId, ServiceName = o.ServiceName, Value = o.Value, DueDate = o.DueDate,
+            ImplementationValue = o.ImplementationValue, DiscountValue = o.DiscountValue, ImplementationInstallments = o.ImplementationInstallments, ImplementationFirstDue = o.ImplementationFirstDue,
+            MonthlyValue = o.MonthlyValue, MonthlyStart = o.MonthlyStart, MonthlyMonths = o.MonthlyMonths, BillingType = o.BillingType, Kind = o.Kind, SellerId = o.SellerId,
+            ImplementationCommissionPercent = o.ImplementationCommissionPercent, MonthlyCommissionPercent = o.MonthlyCommissionPercent,
+            ServicesDescription = o.ServicesDescription, Establishments = o.Establishments, SpecialConditions = o.SpecialConditions, GraceStart = o.GraceStart, GraceEnd = o.GraceEnd,
+            SourceBody = o.SourceBody ?? o.RenderedText, TemplateVersion = o.TemplateVersion, StyleKey = o.StyleKey, Revision = o.Revision + 1, PreviousContractId = o.Id,
+            VerificationCode = NewVerificationCode(), ProductId = o.ProductId, ParamsJson = o.ParamsJson, LinkedCnpjs = o.LinkedCnpjs
+        };
+        if (terms != null) await ApplyTermsAsync(n, terms);
+        foreach (var p in o.Parties.Where(x => !IsCompanyParty(x)))
+            n.Parties.Add(new ContractParty { Role = p.Role, Name = p.Name, Document = p.Document, Email = p.Email, Phone = p.Phone, Token = NewToken() });
+        EnsureOwnerParty(n);
+        n.Events.Add(new ContractEvent { Type = "CRIADO", Details = $"Revisão {n.Revision} do contrato nº {o.Id:D5}" });
+        _db.Contracts.Add(n);
+        await _db.SaveChangesAsync();
+        n.RenderedText = n.SourceBody!;
+        await _db.SaveChangesAsync();
+        var customer = n.CustomerId.HasValue ? await _db.Customers.FindAsync(n.CustomerId.Value) : null;
+        var seller = n.SellerId.HasValue ? await _db.Sellers.FindAsync(n.SellerId.Value) : null;
+        n.RenderedText = ResolveBody(n.SourceBody!, BuildData(customer, n, seller, null, await TemplateParamsAsync(n.TemplateId))).Text;
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync("contracts", "create_revision", "Contract", n.Id, oldData: $"#{o.Id}", newData: $"rev {n.Revision}", userName: userName);
+        return n;
     }
 
     public async Task<LinkSendResult> ResendLinkAsync(int contractId, int partyId)
@@ -354,6 +579,7 @@ public class ContractService
         var c = await _db.Contracts.FindAsync(id) ?? throw new KeyNotFoundException();
         if (c.Status == ContractStatus.Assinado) throw new InvalidOperationException("Contrato assinado não pode ser cancelado.");
         c.Status = ContractStatus.Cancelado;
+        c.CancelledAt = DateTime.UtcNow;
         _db.ContractEvents.Add(new ContractEvent { ContractId = id, Type = "CANCELADO" });
         await _db.SaveChangesAsync();
         await _audit.LogAsync("contracts", "cancel", "Contract", id);
@@ -427,7 +653,7 @@ public class ContractService
         if (!r.AcceptedTerms) return new(false, "É necessário aceitar os termos para assinar.", false);
         if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Trim().Length < 3) return new(false, "Informe seu nome completo.", false);
         if (!DocumentUtil.IsValid(r.Document)) return new(false, "Informe um CPF ou CNPJ válido.", false);
-        if (ComputeHash(c) != c.DocumentHash) return new(false, "Integridade do documento não confere. Contate o remetente.", false);
+        if (!HashMatches(c)) return new(false, "Integridade do documento não confere. Contate o remetente.", false);
 
         var verified = false;
         if (RequiresOtp(p))
@@ -473,13 +699,13 @@ public class ContractService
     private async Task FinalizeAsync(int contractId)
     {
         var c = await _db.Contracts.Include(x => x.Customer).Include(x => x.Parties).ThenInclude(p => p.Signature).Include(x => x.Events).FirstAsync(x => x.Id == contractId);
-        var pdf = BuildPdf(c, includeEvidence: true);
+        c.Status = ContractStatus.Assinado;
+        c.SignedAt = DateTime.UtcNow;
+        var pdf = await BuildPdfAsync(c, includeEvidence: true); // the signed PDF shows the "assinado" status and the signature dates
         var path = $"contracts/{c.Id}/contrato-{c.Id}-assinado.pdf";
         await _storage.SaveAsync(path, pdf);
         c.FinalPdfPath = path;
         c.FinalPdfHash = Sha256(pdf);
-        c.Status = ContractStatus.Assinado;
-        c.SignedAt = DateTime.UtcNow;
         _db.ContractEvents.Add(new ContractEvent { ContractId = c.Id, Type = "DOCUMENTO_FINAL_GERADO", Details = "pdfHash=" + c.FinalPdfHash });
         await _db.SaveChangesAsync();
         await _audit.LogAsync("contracts", "completed", "Contract", c.Id, newData: c.FinalPdfHash);
@@ -491,6 +717,14 @@ public class ContractService
         {
             _db.ChangeTracker.Clear();
             _db.ContractEvents.Add(new ContractEvent { ContractId = contractId, Type = "COBRANCA_FALHOU", Details = ex.Message.Truncate(300) });
+            await _db.SaveChangesAsync();
+        }
+        // Onboarding is best-effort and idempotent (one implementation per contract); it never alters the signed terms.
+        try { if (c.Kind == KindService && _impl != null) await _impl.OnContractSignedAsync(c.Id); }
+        catch (Exception ex)
+        {
+            _db.ChangeTracker.Clear();
+            _db.ContractEvents.Add(new ContractEvent { ContractId = contractId, Type = "IMPLANTACAO_FALHOU", Details = ex.Message.Truncate(300) });
             await _db.SaveChangesAsync();
         }
         if (_wa.IsConfigured)
@@ -514,13 +748,20 @@ public class ContractService
     {
         var c = await _db.Contracts.Include(x => x.Customer).Include(x => x.Parties).ThenInclude(p => p.Signature).FirstOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
         if (c.FinalPdfPath != null && _storage.Exists(c.FinalPdfPath)) return await _storage.ReadAsync(c.FinalPdfPath);
-        return BuildPdf(c, includeEvidence: false);
+        return await BuildPdfAsync(c, includeEvidence: false);
+    }
+
+    /// <summary>The PDF exactly as presented for acceptance (stored when the contract was sent); null for drafts and legacy contracts.</summary>
+    public async Task<byte[]?> GetOriginalPdfAsync(int id)
+    {
+        var c = await _db.Contracts.FindAsync(id) ?? throw new KeyNotFoundException();
+        return c.OriginalPdfPath != null && _storage.Exists(c.OriginalPdfPath) ? await _storage.ReadAsync(c.OriginalPdfPath) : null;
     }
 
     public async Task<(bool DocumentOk, bool? PdfOk)> VerifyIntegrityAsync(int id)
     {
         var c = await _db.Contracts.FindAsync(id) ?? throw new KeyNotFoundException();
-        var docOk = c.DocumentHash == null || ComputeHash(c) == c.DocumentHash;
+        var docOk = c.DocumentHash == null || HashMatches(c);
         bool? pdfOk = null;
         if (c.FinalPdfPath != null) pdfOk = _storage.Exists(c.FinalPdfPath) && Sha256(await _storage.ReadAsync(c.FinalPdfPath)) == c.FinalPdfHash;
         return (docOk, pdfOk);
@@ -535,9 +776,6 @@ public class ContractService
         await _db.SaveChangesAsync();
         return c;
     }
-
-    // PDF layout lives in ContractPdf.cs
-    private byte[] BuildPdf(Contract c, bool includeEvidence) => ContractPdf.Build(c, new PdfBranding(_settings.Get(SettingKeys.CompanyName) ?? "Samos", _settings.Get(SettingKeys.CompanyDocument), VerifyUrl(c.VerificationCode)), includeEvidence);
 
     private static string? Trunc(string? s, int max) => s is null ? null : s.Length > max ? s[..max] : s;
 }

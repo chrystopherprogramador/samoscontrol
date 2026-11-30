@@ -27,7 +27,11 @@
     <form method="post" asp-action="Status" asp-route-id="@Model.Id" class="d-flex gap-1"><select name="status" class="form-select form-select-sm">
         @foreach (var s in Enum.GetValues<LeadStatus>()) { <option value="@s" selected="@(Model.Status == s)">@s</option> }</select><button class="btn btn-sm btn-outline-secondary">Mover</button></form>
     @if (Model.CustomerId == null) { <form method="post" asp-action="Convert" asp-route-id="@Model.Id"><button class="btn btn-sm btn-success">Converter em cliente</button></form> }
-    else { <a class="btn btn-sm btn-success" asp-controller="Customers" asp-action="Details" asp-route-id="@Model.CustomerId">Ver cliente</a> }
+    else
+    {
+        <a class="btn btn-sm btn-success" asp-controller="Customers" asp-action="Details" asp-route-id="@Model.CustomerId">Ver cliente</a>
+        @if (Perms.Has(Perm.ContractsCreate)) { <a class="btn btn-sm btn-outline-success" asp-controller="Contracts" asp-action="Create" asp-route-customerId="@Model.CustomerId">Iniciar contratação</a> }
+    }
     @if (Perms.Has(Perm.CrmDelete) && Model.CustomerId == null) { <form method="post" asp-action="Delete" asp-route-id="@Model.Id" data-confirm="Excluir este lead?"><button class="btn btn-sm btn-outline-danger">Excluir</button></form> }
 </div>
 }

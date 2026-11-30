@@ -1,0 +1,61 @@
+@model WorkProject
+@{
+    ViewData["Title"] = "Configurar " + Model.Name;
+    var statuses = (IReadOnlyList<string>)ViewBag.Statuses; var defs = (List<CustomFieldDef>)ViewBag.Defs;
+    var pdefs = (List<CustomFieldDef>)ViewBag.ProjectDefs; var vals = (Dictionary<int, string?>)ViewBag.Values;
+    var views = (List<WorkSavedView>)ViewBag.Views; bool canManage = ViewBag.CanManage;
+}
+<div class="mb-2 small"><a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.Id">← @Model.Code · @Model.Name</a></div>
+<div class="row g-3">
+<div class="col-lg-6">
+    <div class="card mb-3"><div class="card-header">Status do fluxo</div><div class="card-body small">
+        <p class="text-muted">Bloqueado, Concluído e Cancelado são sempre mantidos. Não é possível remover um status que ainda tenha atividades.</p>
+        @if (canManage)
+        {
+            <form method="post" asp-action="Statuses" asp-route-id="@Model.Id"><textarea name="statuses" rows="7" class="form-control mb-2">@string.Join("\n", statuses)</textarea>
+                <button class="btn btn-sm btn-primary">Salvar status</button> <span class="text-muted">Esvazie para voltar ao padrão.</span></form>
+        }
+        else { <div>@string.Join(" → ", statuses)</div> }
+    </div></div>
+    <div class="card mb-3"><div class="card-header">Visões salvas</div><div class="card-body small">
+        @foreach (var v in views)
+        {
+            <div class="d-flex justify-content-between"><a href="@(Url.Action("Details", "Projects", new { id = Model.Id }))?@v.Query">@v.Name @(v.Shared ? "(compartilhada)" : "")</a>
+                <form method="post" asp-action="DeleteView"><input type="hidden" name="id" value="@Model.Id" /><input type="hidden" name="viewId" value="@v.Id" /><button class="btn btn-sm btn-link text-danger p-0">excluir</button></form></div>
+        }
+        @if (views.Count == 0) { <span class="text-muted">Nenhuma.</span> }
+        <form method="post" asp-action="SaveView" class="mt-2"><input type="hidden" name="id" value="@Model.Id" />
+            <input name="name" class="form-control form-control-sm mb-1" placeholder="Nome da visão" maxlength="80" required />
+            <input name="query" class="form-control form-control-sm mb-1" placeholder="view=list&assignee=3&priority=Alta" maxlength="1000" />
+            @if (canManage) { <div class="form-check mb-1"><input type="checkbox" class="form-check-input" name="shared" value="true" id="sh" /><label class="form-check-label" for="sh">Compartilhar com todos</label></div> }
+            <button class="btn btn-sm btn-outline-primary">Salvar visão</button></form>
+    </div></div>
+</div>
+<div class="col-lg-6">
+    <div class="card mb-3"><div class="card-header">Campos personalizados</div><div class="card-body small">
+        @foreach (var d in defs)
+        {
+            <div class="d-flex justify-content-between"><span>@d.Name <span class="text-muted">· @d.Type · @d.Scope @(d.ProjectId == null ? "· todos os projetos" : "")@(d.Required ? " · obrigatório" : "")</span></span>
+            @if (canManage) { <form method="post" asp-action="DisableField"><input type="hidden" name="id" value="@Model.Id" /><input type="hidden" name="fieldId" value="@d.Id" /><button class="btn btn-sm btn-link text-danger p-0">desativar</button></form> }</div>
+        }
+        @if (defs.Count == 0) { <span class="text-muted">Nenhum campo.</span> }
+        @if (canManage)
+        {
+            <form method="post" asp-action="DefineField" class="mt-2 row g-1"><input type="hidden" name="id" value="@Model.Id" />
+                <div class="col-6"><input name="name" class="form-control form-control-sm" placeholder="Nome do campo" maxlength="80" required /></div>
+                <div class="col-3"><select name="type" class="form-select form-select-sm">@foreach (var t in Enum.GetValues<CustomFieldType>()) { <option value="@t">@t</option> }</select></div>
+                <div class="col-3"><select name="scope" class="form-select form-select-sm">@foreach (var t in Enum.GetValues<CustomFieldScope>()) { <option value="@t">@t</option> }</select></div>
+                <div class="col-12"><input name="options" class="form-control form-control-sm" placeholder="Opções (seleção): uma por linha ou separadas por ;" /></div>
+                <div class="col-12 d-flex gap-3"><div class="form-check"><input type="checkbox" class="form-check-input" name="required" value="true" id="rq" /><label class="form-check-label" for="rq">Obrigatório</label></div>
+                    <div class="form-check"><input type="checkbox" class="form-check-input" name="allProjects" value="true" id="ap" /><label class="form-check-label" for="ap">Todos os projetos</label></div>
+                    <button class="btn btn-sm btn-primary ms-auto">Criar campo</button></div></form>
+        }
+    </div></div>
+    @if (pdefs.Count > 0)
+    {
+        <div class="card"><div class="card-header">Valores deste projeto</div><div class="card-body small">
+            <form method="post" asp-action="SetValues"><input type="hidden" name="id" value="@Model.Id" /><input type="hidden" name="entityId" value="@Model.Id" /><input type="hidden" name="returnTo" value="config" />
+                <partial name="_FieldInputs" model="@((pdefs, vals, canManage))" />
+                @if (canManage) { <button class="btn btn-sm btn-outline-primary">Salvar valores</button> }</form></div></div>
+    }
+</div></div>

@@ -1,0 +1,21 @@
+@model WikiPage
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Novo artigo" : "Editar " + Model.Title;
+}
+<div class="mb-2 small"><a asp-action="Index">← Wiki</a></div>
+<form method="post" asp-action="Save" id="wikiForm">
+    <input type="hidden" name="id" value="@Model.Id" /><input type="hidden" name="version" value="@Model.Version" />
+    <div class="row g-2 mb-2">
+        <div class="col-md-6"><input name="title" value="@Model.Title" class="form-control" placeholder="Título" maxlength="200" required /></div>
+        <div class="col-md-3"><input name="category" value="@Model.Category" class="form-control" placeholder="Categoria" maxlength="60" list="wikiCats" /><datalist id="wikiCats"><option>Procedimentos</option><option>Manuais</option><option>Treinamento</option><option>Implantação</option><option>Suporte</option><option>Políticas</option></datalist></div>
+        <div class="col-md-3"><select name="visibility" class="form-select"><option value="Todos" selected="@(Model.Visibility == "Todos")">Visível para todos</option><option value="Restrito" selected="@(Model.Visibility == "Restrito")">Restrito (gestores)</option></select></div>
+        <div class="col-12"><input name="tags" value="@Model.Tags" class="form-control" placeholder="Tags (separadas por vírgula)" maxlength="300" /></div>
+    </div>
+    <div class="small text-muted mb-1">Markdown. Digite <kbd>/</kbd> no início de uma linha para inserir título, lista, tabela, citação, divisor, link ou checklist. Rascunho salvo neste navegador a cada alteração.</div>
+    <div class="row g-2">
+        <div class="col-lg-6"><textarea name="body" id="wikiBody" class="form-control font-monospace" rows="22" maxlength="200000">@Model.Body</textarea><div id="slashMenu" class="list-group position-absolute shadow d-none" style="z-index:20;width:240px"></div></div>
+        <div class="col-lg-6"><div class="card h-100"><div class="card-header py-1 small">Pré-visualização</div><div class="card-body wiki-body" id="wikiPreview"></div></div></div>
+    </div>
+    <div class="mt-2 d-flex gap-2"><button class="btn btn-primary">Salvar</button><a class="btn btn-outline-secondary" asp-action="Index">Cancelar</a><span id="draftState" class="small text-muted align-self-center"></span></div>
+</form>
+<script src="~/js/wiki.js" asp-append-version="true"></script>

@@ -73,7 +73,10 @@ public static class DependencyInjection
         s.AddScoped<LeadService>();
         s.AddScoped<LeadSyncService>();
         s.AddScoped<ContractBillingService>();
-        s.AddScoped<ContractService>();
+        s.AddScoped<WorkService>(); s.AddScoped<ImplementationService>();
+        s.AddScoped<MeetingService>(); s.AddScoped<DocumentService>(); s.AddScoped<WikiService>(); s.AddScoped<CustomFieldService>();
+        s.AddScoped<WorkReportService>(); s.AddScoped<GitHubService>(); s.AddScoped<PortalService>();
+        s.AddScoped<VisualIdentityService>(); s.AddScoped<ContractService>();
         s.AddScoped<CommissionService>();
         s.AddScoped<BillingService>();
         s.AddScoped<AxisBridgeService>();

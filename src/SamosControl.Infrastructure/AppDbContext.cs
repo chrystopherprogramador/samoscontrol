@@ -22,7 +22,9 @@ public class AppDbContext : DbContext
     public DbSet<LeadSyncRun> LeadSyncRuns => Set<LeadSyncRun>();
     public DbSet<ScraperSearch> ScraperSearches => Set<ScraperSearch>();
     public DbSet<ContractTemplate> ContractTemplates => Set<ContractTemplate>();
+    public DbSet<ContractProduct> ContractProducts => Set<ContractProduct>();
     public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<ContractTemplateVersion> ContractTemplateVersions => Set<ContractTemplateVersion>();
     public DbSet<ContractParty> ContractParties => Set<ContractParty>();
     public DbSet<ContractSignature> ContractSignatures => Set<ContractSignature>();
     public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
@@ -61,9 +63,65 @@ public class AppDbContext : DbContext
     public DbSet<NotificationRead> NotificationReads => Set<NotificationRead>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<Workspace> Workspaces => Set<Workspace>();
+    public DbSet<WorkProject> WorkProjects => Set<WorkProject>();
+    public DbSet<WorkStage> WorkStages => Set<WorkStage>();
+    public DbSet<WorkTask> WorkTasks => Set<WorkTask>();
+    public DbSet<WorkTaskLink> WorkTaskLinks => Set<WorkTaskLink>();
+    public DbSet<WorkChecklistItem> WorkChecklistItems => Set<WorkChecklistItem>();
+    public DbSet<WorkComment> WorkComments => Set<WorkComment>();
+    public DbSet<WorkTimeEntry> WorkTimeEntries => Set<WorkTimeEntry>();
+    public DbSet<WorkHistory> WorkHistory => Set<WorkHistory>();
+    public DbSet<WorkRisk> WorkRisks => Set<WorkRisk>();
+    public DbSet<ImplementationTemplate> ImplementationTemplates => Set<ImplementationTemplate>();
+    public DbSet<Implementation> Implementations => Set<Implementation>();
+    public DbSet<ImplementationBlocker> ImplementationBlockers => Set<ImplementationBlocker>();
+    public DbSet<WorkMeeting> WorkMeetings => Set<WorkMeeting>();
+    public DbSet<WorkMeetingTask> WorkMeetingTasks => Set<WorkMeetingTask>();
+    public DbSet<WorkTaskFollower> WorkTaskFollowers => Set<WorkTaskFollower>();
+    public DbSet<WorkDocument> WorkDocuments => Set<WorkDocument>();
+    public DbSet<WorkDocumentVersion> WorkDocumentVersions => Set<WorkDocumentVersion>();
+    public DbSet<WorkDocumentComment> WorkDocumentComments => Set<WorkDocumentComment>();
+    public DbSet<WikiPage> WikiPages => Set<WikiPage>();
+    public DbSet<WikiPageVersion> WikiPageVersions => Set<WikiPageVersion>();
+    public DbSet<WikiLink> WikiLinks => Set<WikiLink>();
+    public DbSet<CustomFieldDef> CustomFieldDefs => Set<CustomFieldDef>();
+    public DbSet<CustomFieldValue> CustomFieldValues => Set<CustomFieldValue>();
+    public DbSet<WorkSavedView> WorkSavedViews => Set<WorkSavedView>();
+    public DbSet<GitHubLink> GitHubLinks => Set<GitHubLink>();
+    public DbSet<ImplementationPortalToken> ImplementationPortalTokens => Set<ImplementationPortalToken>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<WorkMeetingTask>().HasKey(x => new { x.MeetingId, x.TaskId });
+        b.Entity<WorkTaskFollower>().HasKey(x => new { x.TaskId, x.UserId });
+        b.Entity<WorkDocument>().HasIndex(x => new { x.ImplementationId, x.Status });
+        b.Entity<WorkDocumentVersion>().HasIndex(x => new { x.DocumentId, x.Version }).IsUnique();
+        b.Entity<WikiPage>().HasIndex(x => x.Slug).IsUnique();
+        b.Entity<WikiPageVersion>().HasIndex(x => new { x.PageId, x.Version }).IsUnique();
+        b.Entity<WikiLink>().HasIndex(x => new { x.PageId, x.TargetType, x.TargetId }).IsUnique();
+        b.Entity<CustomFieldValue>().HasIndex(x => new { x.DefId, x.EntityId }).IsUnique();
+        b.Entity<GitHubLink>().HasIndex(x => new { x.Repo, x.Number });
+        b.Entity<ImplementationPortalToken>().HasIndex(x => x.TokenHash).IsUnique();
+        b.Entity<WorkProject>(e => { e.HasIndex(x => x.Code).IsUnique(); e.HasIndex(x => new { x.WorkspaceId, x.Status }); });
+        b.Entity<WorkTask>(e =>
+        {
+            e.HasIndex(x => new { x.ProjectId, x.Status });
+            e.HasIndex(x => x.AssigneeId);
+            e.HasOne<WorkProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WorkTaskLink>(e => e.HasIndex(x => new { x.FromTaskId, x.ToTaskId, x.Type }).IsUnique());
+        b.Entity<WorkChecklistItem>().HasIndex(x => x.TaskId);
+        b.Entity<WorkComment>().HasIndex(x => x.TaskId);
+        b.Entity<WorkTimeEntry>().HasIndex(x => x.ProjectId);
+        b.Entity<WorkHistory>().HasIndex(x => x.TaskId);
+        b.Entity<Implementation>(e =>
+        {
+            e.HasIndex(x => x.ProjectId).IsUnique();
+            // One implementation per contract: makes automatic creation idempotent at the database level.
+            e.HasIndex(x => x.ContractId).IsUnique().HasFilter("\"ContractId\" IS NOT NULL");
+        });
+        b.Entity<ImplementationTemplate>().HasIndex(x => new { x.Name, x.Version }).IsUnique();
         b.Entity<User>(e =>
         {
             e.HasIndex(x => x.Email).IsUnique();
@@ -130,6 +188,7 @@ public class AppDbContext : DbContext
             e.HasMany(x => x.Parties).WithOne(x => x.Contract).HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Events).WithOne().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Cascade);
         });
+        b.Entity<ContractTemplateVersion>().HasIndex(x => new { x.TemplateId, x.Version }).IsUnique();
         b.Entity<ContractParty>(e =>
         {
             e.HasIndex(x => x.Token).IsUnique();

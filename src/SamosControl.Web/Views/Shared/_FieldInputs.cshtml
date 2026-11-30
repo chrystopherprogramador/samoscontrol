@@ -1,0 +1,40 @@
+@model (List<CustomFieldDef> Defs, Dictionary<int, string?> Values, bool Editable)
+@foreach (var d in Model.Defs)
+{
+    Model.Values.TryGetValue(d.Id, out var val);
+    var dis = !Model.Editable;
+    <div class="mb-2"><label class="form-label small mb-0">@d.Name@(d.Required ? " *" : "") <span class="text-muted">(@d.Type)</span></label>
+    @switch (d.Type)
+    {
+        case CustomFieldType.TextoLongo:
+            <textarea name="f_@d.Id" class="form-control form-control-sm" rows="3" maxlength="2000" disabled="@dis">@val</textarea>
+            break;
+        case CustomFieldType.Numero: case CustomFieldType.Moeda: case CustomFieldType.Percentual:
+            <input name="f_@d.Id" value="@val" inputmode="decimal" class="form-control form-control-sm" disabled="@dis" />
+            break;
+        case CustomFieldType.Data:
+            <input type="date" name="f_@d.Id" value="@val" class="form-control form-control-sm" disabled="@dis" />
+            break;
+        case CustomFieldType.DataHora:
+            <input type="datetime-local" name="f_@d.Id" value="@val" class="form-control form-control-sm" disabled="@dis" />
+            break;
+        case CustomFieldType.Checkbox:
+            <input type="hidden" name="c_@d.Id" value="1" />
+            <div class="form-check"><input type="checkbox" class="form-check-input" name="f_@d.Id" value="true" checked="@(val == "true")" disabled="@dis" /></div>
+            break;
+        case CustomFieldType.SelecaoUnica:
+            <select name="f_@d.Id" class="form-select form-select-sm" disabled="@dis"><option value="">—</option>@foreach (var o in CustomFieldService.Options(d)) { <option value="@o" selected="@(val == o)">@o</option> }</select>
+            break;
+        case CustomFieldType.SelecaoMultipla:
+            var chosen = (val ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+            <select name="f_@d.Id" multiple class="form-select form-select-sm" disabled="@dis">@foreach (var o in CustomFieldService.Options(d)) { <option value="@o" selected="@chosen.Contains(o)">@o</option> }</select>
+            break;
+        case CustomFieldType.Usuario: case CustomFieldType.Cliente: case CustomFieldType.Produto: case CustomFieldType.Relacionamento:
+            <input name="f_@d.Id" value="@val" inputmode="numeric" class="form-control form-control-sm" placeholder="ID do registro" disabled="@dis" />
+            break;
+        default:
+            <input name="f_@d.Id" value="@val" class="form-control form-control-sm" maxlength="2000" disabled="@dis" />
+            break;
+    }
+    </div>
+}

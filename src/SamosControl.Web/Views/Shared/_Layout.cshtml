@@ -1,4 +1,4 @@
-@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+﻿@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
     string Active(string c) => string.Equals((string?)ViewContext.RouteData.Values["controller"], c, StringComparison.OrdinalIgnoreCase) ? "active" : "";
     string Title = ViewData["Title"] as string ?? "SAMOS CONTROL";
@@ -17,6 +17,8 @@
     <link rel="stylesheet" href="~/css/axis-premium.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/samos-axis.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/samos-v2.css" asp-append-version="true" />
+    <script src="~/js/shell.js" asp-append-version="true"></script>
 </head>
 <body class="axis-app">
 <div class="axis-shell">
@@ -41,6 +43,21 @@
                 <div class="axis-side-title">Contratos</div>
                 <a class="axis-side-item @Active("Contracts")" asp-controller="Contracts" asp-action="Index"><i class="bi bi-file-earmark-text"></i> Contratos</a>
                 <a class="axis-side-item @Active("Templates")" asp-controller="Templates" asp-action="Index"><i class="bi bi-file-earmark-code"></i> Modelos</a>
+                <a class="axis-side-item @Active("Products")" asp-controller="Products" asp-action="Index"><i class="bi bi-box-seam"></i> Produtos e serviços</a>
+            }
+            @if (Perms.Has(Perm.ProjectsView))
+            {
+                <div class="axis-side-title">Projetos</div>
+                <a class="axis-side-item @Active("Projects")" asp-controller="Projects" asp-action="Index"><i class="bi bi-kanban"></i> Samos Projects</a>
+                <a class="axis-side-item" asp-controller="Projects" asp-action="Agenda"><i class="bi bi-calendar-check"></i> Minha agenda</a>
+                <a class="axis-side-item" asp-controller="Projects" asp-action="Calendar"><i class="bi bi-calendar3"></i> Calendário</a>
+                <a class="axis-side-item @Active("Wiki")" asp-controller="Wiki" asp-action="Index"><i class="bi bi-journal-text"></i> Wiki</a>
+                <a class="axis-side-item @Active("Meetings")" asp-controller="Meetings" asp-action="Index"><i class="bi bi-people"></i> Reuniões</a>
+            }
+            @if (Perms.Has(Perm.ImplView))
+            {
+                <div class="axis-side-title">Implantações</div>
+                <a class="axis-side-item @Active("Implementations")" asp-controller="Implementations" asp-action="Index"><i class="bi bi-rocket-takeoff"></i> Samos Onboarding</a>
             }
             @if (Perms.Has(Perm.SellersView))
             {
@@ -88,6 +105,7 @@
                 @if (Perms.Has(Perm.RolesManage)) { <a class="axis-side-item @Active("Roles")" asp-controller="Roles" asp-action="Index"><i class="bi bi-shield-lock"></i> Perfis</a> }
                 @if (Perms.Has(Perm.AuditView)) { <a class="axis-side-item @Active("Audit")" asp-controller="Audit" asp-action="Index"><i class="bi bi-journal-check"></i> Auditoria</a> }
                 @if (Perms.Has(Perm.SettingsManage)) { <a class="axis-side-item @Active("Settings")" asp-controller="Settings" asp-action="Index"><i class="bi bi-sliders"></i> Configurações</a> }
+                @if (Perms.Has(Perm.SettingsManage)) { <a class="axis-side-item @Active("DocumentIdentity")" asp-controller="DocumentIdentity" asp-action="Index"><i class="bi bi-palette"></i> Identidade Visual</a> }
             }
         </nav>
     </aside>
@@ -95,7 +113,9 @@
         <header class="axis-topbar">
             <button class="axis-topbar-menu" id="menuToggle" type="button" title="Menu"><i class="bi bi-list"></i></button>
             <h1 class="axis-topbar-title">@Title</h1>
+            <div class="axis-search" id="searchTrigger" role="button"><i class="bi bi-search"></i> Ir para… <kbd>Ctrl K</kbd></div>
             <div class="axis-topbar-actions">
+                <button class="axis-theme-btn" id="themeToggle" type="button" title="Tema claro/escuro"><i class="bi bi-moon-stars"></i></button>
                 <div class="dropdown">
                     <button class="axis-topbar-icon" data-bs-toggle="dropdown" id="notifBtn" type="button" title="Notificações">
                         <i class="bi bi-bell"></i><span class="badge bg-danger rounded-pill d-none" id="notifCount">0</span>

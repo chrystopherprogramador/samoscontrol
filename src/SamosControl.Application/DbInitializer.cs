@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -104,8 +104,37 @@ public static class DbInitializer
             db.ContractTemplates.Add(new ContractTemplate { Name = "Prestação de serviços (exemplo)", Body = DefaultTemplate });
         if (!await db.ContractTemplates.AnyAsync(t => t.Name == SystemTemplateName, ct))
             db.ContractTemplates.Add(new ContractTemplate { Name = SystemTemplateName, Body = SystemTemplate });
+        if (!await db.ContractProducts.AnyAsync(ct))
+            db.ContractProducts.Add(new ContractProduct
+            {
+                Name = "Axis ERP – Licenciamento SaaS",
+                Description = "Licenciamento de uso do Axis ERP, hospedagem em infraestrutura administrada pela Samos Informática, suporte técnico, atualizações, manutenção, implantação, treinamento, migração de dados e disponibilização das funcionalidades e integrações contratadas."
+            });
         if (!await db.ContractTemplates.AnyAsync(t => t.Name == PartnershipTemplateName, ct))
             db.ContractTemplates.Add(new ContractTemplate { Name = PartnershipTemplateName, Body = PartnershipTemplate });
+        await db.SaveChangesAsync(ct);
+
+        if (!await db.Workspaces.AnyAsync(ct))
+        {
+            var seed = new (string Dept, string[] Names)[]
+            {
+                ("Engenharia de Software", new[] { "Axis ERP", "Samos Motel", "Samos Drink", "Samos Control", "Infraestrutura e DevOps", "Pesquisa e desenvolvimento" }),
+                ("Comercial", new[] { "Prospecção", "Expansão comercial", "Representantes", "Estratégias comerciais", "Marketing" }),
+                ("Operações", new[] { "Implantação de clientes", "Suporte técnico", "Infraestrutura", "Qualidade", "Relacionamento com clientes" }),
+                ("Administrativo", new[] { "Financeiro", "Jurídico", "Gestão empresarial", "Planejamento estratégico", "Processos internos" }),
+            };
+            var pos = 0;
+            foreach (var (dept, names) in seed)
+                foreach (var n in names) db.Workspaces.Add(new Workspace { Name = n, Department = dept, Position = pos++ });
+        }
+        if (!await db.ImplementationTemplates.AnyAsync(ct))
+        {
+            var axis = await db.ContractProducts.Where(p => p.Name.StartsWith("Axis")).Select(p => (int?)p.Id).FirstOrDefaultAsync(ct);
+            db.ImplementationTemplates.Add(new ImplementationTemplate { Name = "Axis ERP – Implantação completa", ProductId = axis, Description = "Template inicial configurável.", StructureJson = ImplementationService.Serialize(ImplementationTemplates.Axis()) });
+            // Inactive until the functionality of each product is validated by the team.
+            db.ImplementationTemplates.Add(new ImplementationTemplate { Name = "Samos Motel – Implantação padrão", IsActive = false, Description = "Rascunho: validar funcionalidades reais antes de ativar e vincular ao produto.", StructureJson = ImplementationService.Serialize(ImplementationTemplates.Motel()) });
+            db.ImplementationTemplates.Add(new ImplementationTemplate { Name = "Samos Drink – Implantação padrão", IsActive = false, Description = "Rascunho: validar funcionalidades reais antes de ativar e vincular ao produto.", StructureJson = ImplementationService.Serialize(ImplementationTemplates.Drink()) });
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -172,6 +201,10 @@ CONTRATANTE: {{CLIENTE_NOME}}, inscrito(a) no CPF/CNPJ {{CLIENTE_CPF_CNPJ}}, com
 2.2. O atraso no pagamento implica multa de 2% (dois por cento) sobre o valor devido, juros de mora de 1% (um por cento) ao mês e correção monetária pelo IPCA, calculados pro rata die.
 2.3. A mensalidade será reajustada a cada 12 (doze) meses pela variação acumulada do IPCA, ou outro índice que venha a substituí-lo.
 2.4. O atraso superior a 15 (quinze) dias autoriza a CONTRATADA a suspender o acesso ao sistema até a regularização, sem prejuízo da cobrança dos valores devidos.
+{{#condicoes_especiais}}
+2.5. CONDIÇÕES COMERCIAIS ESPECIAIS NEGOCIADAS: {{condicoes_especiais}}
+2.6. As condições especiais acima, expressamente aceitas pelas partes, prevalecem sobre quaisquer disposições gerais deste contrato com elas incompatíveis.
+{{/condicoes_especiais}}
 
 # CLÁUSULA 3 - DA VIGÊNCIA E RESCISÃO
 3.1. O contrato vigora a partir da data de assinatura, pelo prazo de mensalidade indicado na Cláusula 2 ({{PRAZO_MESES}} mês(es)), renovando-se automaticamente por períodos iguais caso o prazo seja determinado e nenhuma das partes se manifeste em contrário.

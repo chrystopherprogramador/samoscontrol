@@ -64,23 +64,29 @@ public static class Perm
     public const string VoiceView = "voice.view";
     public const string VoiceCall = "voice.call";
     public const string VoiceManage = "voice.manage";
+    public const string ProjectsView = "projects.view";
+    public const string ProjectsManage = "projects.manage";
+    public const string ImplView = "impl.view";
+    public const string ImplManage = "impl.manage";
+    public const string ImplApprove = "impl.approve";
 
     public static readonly string[] All =
     {
         DashboardView, CrmView, CrmEdit, CrmDelete, ContractsView, ContractsCreate, ContractsSign, ContractsTemplates, ContractsChangeSeller,
         BillingView, BillingCreate, BillingCancel, WhatsAppView, WhatsAppSend, WhatsAppAll, WhatsAppManage, AiUse, AiHistory,
         AutomationView, AutomationManage, MonitoringView, MonitoringManage,
-        UsersManage, RolesManage, AuditView, SettingsManage,         SellersView, SellersManage, CommissionsPay, VoiceView, VoiceCall, VoiceManage
+        UsersManage, RolesManage, AuditView, SettingsManage,         SellersView, SellersManage, CommissionsPay, VoiceView, VoiceCall, VoiceManage,
+        ProjectsView, ProjectsManage, ImplView, ImplManage, ImplApprove
     };
 
     public static Dictionary<string, string[]> DefaultRoles => new()
     {
         ["ADMIN"] = All,
-        ["GESTOR"] = All.Where(p => p is not (UsersManage or RolesManage or SettingsManage or VoiceManage or ContractsChangeSeller)).ToArray(),
+        ["GESTOR"] = All.Where(p => p is not (UsersManage or RolesManage or SettingsManage or VoiceManage or ContractsChangeSeller or ImplApprove)).ToArray(),
         ["COMERCIAL"] = new[] { DashboardView, CrmView, CrmEdit, ContractsView, ContractsCreate, ContractsSign, WhatsAppView, WhatsAppSend, AiUse, SellersView },
         ["FINANCEIRO"] = new[] { DashboardView, CrmView, ContractsView, BillingView, BillingCreate, BillingCancel, AiUse, SellersView, CommissionsPay },
-        ["SUPORTE"] = new[] { DashboardView, CrmView, CrmEdit, WhatsAppView, WhatsAppSend, MonitoringView },
+        ["SUPORTE"] = new[] { ProjectsView, ImplView, DashboardView, CrmView, CrmEdit, WhatsAppView, WhatsAppSend, MonitoringView },
         ["OPERADOR"] = new[] { DashboardView, CrmView, AutomationView, AutomationManage, MonitoringView, MonitoringManage },
-        ["VISUALIZADOR"] = new[] { DashboardView, CrmView, ContractsView, BillingView, MonitoringView, AutomationView },
+        ["VISUALIZADOR"] = new[] { ProjectsView, ImplView, DashboardView, CrmView, ContractsView, BillingView, MonitoringView, AutomationView },
     };
 }

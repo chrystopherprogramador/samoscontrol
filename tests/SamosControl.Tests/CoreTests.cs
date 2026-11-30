@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SamosControl.Application;
@@ -146,12 +146,13 @@ public class ContractTests
     {
         var db = sp.GetRequiredService<AppDbContext>();
         var svc = sp.GetRequiredService<ContractService>();
-        var tpl = new ContractTemplate { Name = "Padrão", Body = "# Contrato\nCliente {{CLIENTE_NOME}} ({{cliente_cpf_cnpj}}) contrata {{SERVICO}} por {{VALOR}}. {{DESCONHECIDO}}" };
-        var cust = new Customer { Name = "ACME Ltda", Document = "12.345.678/0001-90", Email = "acme@x.com" };
+        var tpl = new ContractTemplate { Name = "Padrão", Body = "# Contrato\nCliente {{CLIENTE_NOME}} ({{cliente_cpf_cnpj}}) contrata {{SERVICO}} por {{VALOR}}." };
+        var cust = new Customer { Name = "ACME Ltda", Document = "11.222.333/0001-81", Email = "acme@x.com" };
         db.ContractTemplates.Add(tpl); db.Customers.Add(cust);
         await db.SaveChangesAsync();
         var c = await svc.CreateAsync(tpl.Id, cust.Id, null, "Hospedagem", 2000m, DateTime.UtcNow.AddDays(10));
-        await svc.SendForSignatureAsync(c.Id);
+        await ContractFixtures.PrepareAsync(sp, c.Id);
+        await svc.SendForSignatureAsync(c.Id, true);
         var token = (await db.ContractParties.FirstAsync(p => p.ContractId == c.Id)).Token;
         return (c, token);
     }
@@ -169,10 +170,10 @@ public class ContractTests
         using var h = new TestHost(); using var sc = h.Scope();
         var (c, _) = await NewSentContractAsync(sc.ServiceProvider);
         Assert.Contains("ACME Ltda", c.RenderedText);
-        Assert.Contains("12.345.678/0001-90", c.RenderedText);
+        Assert.Contains("11.222.333/0001-81", c.RenderedText);
         Assert.Contains("Hospedagem", c.RenderedText);
-        Assert.Contains("{{DESCONHECIDO}}", c.RenderedText);
-        Assert.Equal(ContractService.ComputeHash(c), c.DocumentHash);
+        Assert.True(ContractService.HashMatches(c));
+        Assert.False(string.IsNullOrEmpty(c.DocumentHash));
         Assert.Equal(ContractStatus.AguardandoAssinatura, c.Status);
     }
 

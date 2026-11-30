@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SamosControl.Application;
 using SamosControl.Domain;
@@ -49,7 +49,7 @@ public class ContractFlowTests
     {
         var db = sp.GetRequiredService<AppDbContext>();
         var tpl = new ContractTemplate { Name = "T", Body = "# Contrato\n{{CLIENTE_NOME}} contrata {{SERVICO}}.\n{{CONDICOES_FINANCEIRAS}}\nCódigo {{CODIGO_VERIFICACAO}}" };
-        var cust = new Customer { Name = "ACME Ltda", Document = "12.345.678/0001-90", WhatsApp = "62999990000" };
+        var cust = new Customer { Name = "ACME Ltda", Document = "11.222.333/0001-81", WhatsApp = "62999990000" };
         db.ContractTemplates.Add(tpl); db.Customers.Add(cust);
         await db.SaveChangesAsync();
         return await sp.GetRequiredService<ContractService>().CreateAsync(tpl.Id, cust.Id, null, "Sistema X", 0, null, terms);
@@ -91,7 +91,9 @@ public class ContractFlowTests
         Assert.True(c.RenderedText.Contains("R$ 2.700,00"), c.RenderedText);
         Assert.Contains(c.VerificationCode!, c.RenderedText);
 
-        var results = await svc.SendForSignatureAsync(c.Id);
+        await ContractFixtures.PrepareAsync(sc.ServiceProvider, c.Id);
+
+        var results = await svc.SendForSignatureAsync(c.Id, true);
         Assert.All(results, r => Assert.True(r.Sent));
         var token = (await db.ContractParties.FirstAsync(p => p.ContractId == c.Id)).Token;
         Assert.Contains(evo.Sent, m => m.Phone == "5562999990000" && m.Text.Contains("/sign/" + token));
@@ -133,7 +135,8 @@ public class ContractFlowTests
         var db = sc.ServiceProvider.GetRequiredService<AppDbContext>();
         asaas.Fail = true;
         var c = await NewContractAsync(sc.ServiceProvider, Terms());
-        await svc.SendForSignatureAsync(c.Id);
+        await ContractFixtures.PrepareAsync(sc.ServiceProvider, c.Id);
+        await svc.SendForSignatureAsync(c.Id, true);
         var token = (await db.ContractParties.FirstAsync()).Token;
         await svc.RequestOtpAsync(token, null, null);
         var evo = (FakeEvolution)sc.ServiceProvider.GetRequiredService<IEvolutionApiIntegration>();
@@ -160,13 +163,15 @@ public class ContractFlowTests
         await db.SaveChangesAsync();
 
         var tpl = new ContractTemplate { Name = "T", Body = "# Contrato\n{{CLIENTE_NOME}} contrata {{SERVICO}}.\n{{CONDICOES_FINANCEIRAS}}\nCódigo {{CODIGO_VERIFICACAO}}" };
-        var cust = new Customer { Name = "ACME Ltda", Document = "12.345.678/0001-90", WhatsApp = "62999990000" };
+        var cust = new Customer { Name = "ACME Ltda", Document = "11.222.333/0001-81", WhatsApp = "62999990000" };
         db.ContractTemplates.Add(tpl); db.Customers.Add(cust);
         await db.SaveChangesAsync();
         var c = await svc.CreateAsync(tpl.Id, cust.Id, null, "Sistema X", 0, null, Terms(), s1.Id);
         Assert.Equal(s1.Id, c.SellerId);
 
-        await svc.SendForSignatureAsync(c.Id);
+        await ContractFixtures.PrepareAsync(sc.ServiceProvider, c.Id);
+
+        await svc.SendForSignatureAsync(c.Id, true);
         var token = (await db.ContractParties.FirstAsync(p => p.ContractId == c.Id)).Token;
         await svc.RequestOtpAsync(token, null, null);
         var evo = (FakeEvolution)sc.ServiceProvider.GetRequiredService<IEvolutionApiIntegration>();

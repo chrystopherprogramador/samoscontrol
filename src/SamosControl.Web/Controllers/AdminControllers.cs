@@ -237,6 +237,10 @@ public static class SettingCatalog
             new(SettingKeys.EvolutionUrl, "URL da API"), new(SettingKeys.EvolutionKey, "API key", true), new(SettingKeys.EvolutionInstance, "Instância"),
             new(SettingKeys.EvolutionWebhookToken, "Token do webhook", true, "Envie no header 'apikey' ou na query ?token=. Obrigatório para receber mensagens.")
         }),
+        new("github", "GitHub (Projetos)", "bi-github", new SettingField[]
+        {
+            new(SettingKeys.GitHubWebhookSecret, "Segredo do webhook", true, "Cadastre o mesmo segredo no GitHub (Settings > Webhooks, content type application/json). URL: /api/webhooks/github. Eventos: Pull requests e Releases. Sem segredo o endpoint recusa tudo.")
+        }),
         new("ia", "IA", "bi-robot", new SettingField[]
         {
             new(SettingKeys.RobertaProvider, "Runtime da Roberta (ollama ou openclaw)", false, "openclaw = OpenClaw + GitHub Copilot (gateway privado). Padrão ollama. Se o OpenClaw falhar, cai para o Ollama."),
@@ -306,6 +310,19 @@ public static class SettingCatalog
             new(SettingKeys.NoticeMsgBefore, "Mensagem: antes do vencimento", false, "Variáveis: {nome} {valor} {vencimento} {descricao} {link} {pix} {dias}. Vazio = padrão.", true),
             new(SettingKeys.NoticeMsgDue, "Mensagem: no vencimento", false, "Mesmas variáveis. Vazio = padrão.", true),
             new(SettingKeys.NoticeMsgAfter, "Mensagem: em atraso", false, "Mesmas variáveis. Vazio = padrão.", true)
+        }),
+        new("contratos", "Documentos e Contratos", "bi-file-earmark-text", new SettingField[]
+        {
+            new(SettingKeys.ContractForum, "Foro contratual", false, "Padrão: Goiânia/GO. Variável {contrato_foro}. Pode ser sobrescrito por modelo ou contrato."),
+            new(SettingKeys.ContractLatePenalty, "Multa por inadimplência (%)", false, "Padrão: 2. Variável {multa_percentual}."),
+            new(SettingKeys.ContractInterest, "Juros mensais (%)", false, "Padrão: 1. Variável {juros_percentual}."),
+            new(SettingKeys.ContractAdjustIndex, "Índice de reajuste", false, "Padrão: IPCA. Variável {reajuste_indice}."),
+            new(SettingKeys.ContractAdjustMonths, "Periodicidade do reajuste (meses)", false, "Padrão: 12 (anual). Variável {reajuste_periodicidade}."),
+            new(SettingKeys.ContractAdjustMin, "Reajuste mínimo anual (%)", false, "Padrão: 5. Variável {reajuste_minimo_percentual}."),
+            new(SettingKeys.ContractNoticeDays, "Aviso prévio (dias)", false, "Padrão: 30. Variável {aviso_previo_dias}."),
+            new(SettingKeys.ContractSuspensionDays, "Suspensão por inadimplência (dias de atraso)", false, "Padrão: 5. Variável {suspensao_dias}."),
+            new(SettingKeys.ContractTerminationDays, "Rescisão por inadimplência (dias de atraso)", false, "Padrão: 30. Variável {rescisao_dias}. Vigência padrão: prazo indeterminado (definida no contrato)."),
+            new(SettingKeys.ContractDefaultStyle, "Estilo visual padrão", false, "institucional, executivo ou classico. Cada modelo pode escolher o seu.")
         }),
         new("seguranca", "Segurança", "bi-shield-check", new SettingField[]
         {

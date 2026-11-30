@@ -1,0 +1,18 @@
+@model List<WikiPage>
+@{
+    ViewData["Title"] = "Wiki"; bool canManage = ViewBag.CanManage;
+}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><h5 class="mb-0 flex-grow-1">Wiki Samos</h5>
+    <form method="get" class="d-flex gap-2"><input name="q" value="@ViewBag.Q" class="form-control" placeholder="Buscar artigos…" /><input name="category" value="@ViewBag.Category" class="form-control" placeholder="Categoria" style="max-width:160px" /><button class="btn btn-outline-secondary">Buscar</button></form>
+    @if (canManage) { <a class="btn btn-primary" asp-action="Edit">Novo artigo</a> }</div>
+<div class="card"><div class="list-group list-group-flush">
+@foreach (var g in Model.GroupBy(p => p.Category))
+{
+    <div class="list-group-item bg-light fw-semibold small">@g.Key</div>
+    foreach (var p in g)
+    {
+        <a class="list-group-item list-group-item-action d-flex justify-content-between" asp-action="Page" asp-route-slug="@p.Slug"><span>@p.Title @if (p.Visibility == "Restrito") { <span class="badge bg-secondary">restrito</span> }</span><small class="text-muted">v@(p.Version) · @p.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy")</small></a>
+    }
+}
+@if (Model.Count == 0) { <div class="list-group-item text-muted text-center py-4">Nenhum artigo encontrado.</div> }
+</div></div>

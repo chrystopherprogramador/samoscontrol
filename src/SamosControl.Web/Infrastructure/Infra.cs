@@ -42,13 +42,13 @@ public class PermissionLoaderMiddleware
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
 public class RequirePermissionAttribute : Attribute, IAuthorizationFilter
 {
-    private readonly string _permission;
-    public RequirePermissionAttribute(string permission) => _permission = permission;
+    private readonly string[] _permissions;
+    public RequirePermissionAttribute(string permission, params string[] alternatives) => _permissions = new[] { permission }.Concat(alternatives).ToArray();
     public void OnAuthorization(AuthorizationFilterContext ctx)
     {
         if (ctx.ActionDescriptor.EndpointMetadata.OfType<Microsoft.AspNetCore.Authorization.IAllowAnonymous>().Any()) return;
         var rp = ctx.HttpContext.RequestServices.GetRequiredService<RequestPermissions>();
-        if (ctx.HttpContext.User.Identity?.IsAuthenticated == true && !rp.Has(_permission))
+        if (ctx.HttpContext.User.Identity?.IsAuthenticated == true && !_permissions.Any(rp.Has))
             ctx.Result = new ForbidResult();
     }
 }

@@ -1,0 +1,47 @@
+@model List<WorkMeeting>
+@{
+    ViewData["Title"] = "Reuniões"; int? pid = ViewBag.ProjectId; int? iid = ViewBag.ImplementationId;
+    var projects = (List<WorkProject>)ViewBag.Projects; var users = (List<User>)ViewBag.Users; dynamic tasks = ViewBag.Tasks;
+    var canManage = Perms.Has(Perm.ProjectsManage) || Perms.Has(Perm.ImplManage);
+}
+<div class="mb-2 small">@if (iid.HasValue) { <a asp-controller="Implementations" asp-action="Details" asp-route-id="@iid">← Implantação</a> } else if (pid.HasValue) { <a asp-controller="Projects" asp-action="Details" asp-route-id="@pid">← Projeto</a> } else { <a asp-controller="Projects" asp-action="Index">← Projetos</a> }</div>
+<h5>Reuniões e atas</h5>
+@if (canManage && (pid.HasValue || iid.HasValue))
+{
+    <form method="post" asp-action="Save" class="card card-body mb-3 row g-2 flex-row mx-0">
+        <input type="hidden" name="projectId" value="@pid" /><input type="hidden" name="implementationId" value="@iid" />
+        <div class="col-md-8"><input name="title" class="form-control" placeholder="Título da reunião" maxlength="200" required /></div>
+        <div class="col-md-4"><input type="date" name="date" class="form-control" value="@DateTime.Today.ToString("yyyy-MM-dd")" /></div>
+        <div class="col-12"><input name="participants" class="form-control" placeholder="Participantes" maxlength="1000" /></div>
+        <div class="col-md-6"><textarea name="agenda" class="form-control" rows="2" placeholder="Pauta" maxlength="4000"></textarea></div>
+        <div class="col-md-6"><textarea name="summary" class="form-control" rows="2" placeholder="Resumo" maxlength="8000"></textarea></div>
+        <div class="col-md-4"><textarea name="decisions" class="form-control" rows="3" placeholder="Decisões" maxlength="4000"></textarea></div>
+        <div class="col-md-4"><textarea name="pending" class="form-control" rows="3" placeholder="Pendências" maxlength="4000"></textarea></div>
+        <div class="col-md-4"><textarea name="nextSteps" class="form-control" rows="3" placeholder="Próximos passos" maxlength="4000"></textarea></div>
+        <div class="col-12"><button class="btn btn-primary">Registrar reunião</button></div>
+    </form>
+}
+@foreach (var m in Model)
+{
+    <div class="card mb-2"><div class="card-header d-flex justify-content-between"><strong>@m.Title</strong><span class="small text-muted">@m.Date.ToLocalTime().ToString("dd/MM/yyyy")</span></div>
+    <div class="card-body small">
+        @if (!string.IsNullOrWhiteSpace(m.Participants)) { <div><strong>Participantes:</strong> @m.Participants</div> }
+        @if (!string.IsNullOrWhiteSpace(m.Agenda)) { <div class="mt-1"><strong>Pauta:</strong><div style="white-space:pre-wrap">@m.Agenda</div></div> }
+        @if (!string.IsNullOrWhiteSpace(m.Summary)) { <div class="mt-1"><strong>Resumo:</strong><div style="white-space:pre-wrap">@m.Summary</div></div> }
+        @if (!string.IsNullOrWhiteSpace(m.Decisions)) { <div class="mt-1"><strong>Decisões:</strong><div style="white-space:pre-wrap">@m.Decisions</div></div> }
+        @if (!string.IsNullOrWhiteSpace(m.Pending)) { <div class="mt-1"><strong>Pendências:</strong><div style="white-space:pre-wrap">@m.Pending</div></div> }
+        @if (!string.IsNullOrWhiteSpace(m.NextSteps)) { <div class="mt-1"><strong>Próximos passos:</strong><div style="white-space:pre-wrap">@m.NextSteps</div></div> }
+        <div class="mt-2"><strong>Atividades geradas:</strong>
+        @foreach (var t in tasks) { if (t.MeetingId == m.Id) { <div><a asp-controller="Projects" asp-action="Task" asp-route-id="@t.Id">@t.Title</a> · @t.Status</div> } }</div>
+        @if (canManage)
+        {
+            <form method="post" asp-action="Convert" class="row g-1 mt-2"><input type="hidden" name="id" value="@m.Id" /><input type="hidden" name="implementationId" value="@iid" />
+                <div class="col-md-3"><input name="title" class="form-control form-control-sm" placeholder="Nova atividade a partir da ata" maxlength="300" required /></div>
+                <div class="col-md-3"><select name="projectId" class="form-select form-select-sm">@foreach (var p in projects) { <option value="@p.Id" selected="@(p.Id == (m.ProjectId ?? 0))">@p.Code · @p.Name</option> }</select></div>
+                <div class="col-md-2"><select name="assigneeId" class="form-select form-select-sm"><option value="">Sem responsável</option>@foreach (var u in users) { <option value="@u.Id">@u.Name</option> }</select></div>
+                <div class="col-md-2"><input type="date" name="due" class="form-control form-control-sm" /></div>
+                <div class="col-md-2"><button class="btn btn-sm btn-outline-primary w-100">Converter em atividade</button></div></form>
+        }
+    </div></div>
+}
+@if (Model.Count == 0) { <div class="text-muted text-center py-4">Nenhuma reunião registrada.</div> }

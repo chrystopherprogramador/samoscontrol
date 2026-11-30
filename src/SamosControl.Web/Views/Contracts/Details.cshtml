@@ -1,14 +1,18 @@
-@model Contract
-@{ ViewData["Title"] = Model.Title; var svc = (ContractService)ViewBag.Svc; var charges = (List<Charge>)ViewBag.Charges; }
+﻿@model Contract
+@functions { static IEnumerable<string> ContractValidationReportAreas(ValidationReport r) => ValidationReport.Areas; }
+@{ ViewData["Title"] = Model.Title; var svc = (ContractService)ViewBag.Svc; var charges = (List<Charge>)ViewBag.Charges; var report = ViewBag.Report as ValidationReport; }
 <div class="row g-3">
 <div class="col-lg-7"><div class="card"><div class="card-header d-flex justify-content-between align-items-center">
     <span>Documento <span class="badge @ViewHelpers.Badge(Model.Status.ToString())">@Model.Status</span></span>
     <div class="d-flex gap-1">
         <a class="btn btn-sm btn-outline-secondary" asp-action="Pdf" asp-route-id="@Model.Id"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
-        @if (Perms.Has(Perm.ContractsCreate) && Model.Status == ContractStatus.Rascunho) { <form method="post" asp-action="Send" asp-route-id="@Model.Id"><button class="btn btn-sm btn-success">Enviar p/ assinatura</button></form> }
+        @if (Model.OriginalPdfPath != null) { <a class="btn btn-sm btn-outline-secondary" asp-action="OriginalPdf" asp-route-id="@Model.Id" title="PDF apresentado para aceite"><i class="bi bi-file-earmark-lock"></i> PDF original</a> }
+        @if (Perms.Has(Perm.ContractsCreate) && Model.Kind == "SERVICO" && Model.Status is ContractStatus.AguardandoAssinatura or ContractStatus.Assinado) { <form method="post" asp-action="Revise" asp-route-id="@Model.Id" data-confirm="Criar uma nova versão (rascunho) deste contrato? A versão atual só será substituída quando a nova for enviada para assinatura, e todas as partes deverão aceitar novamente."><button class="btn btn-sm btn-outline-primary">Nova versão</button></form> }
+        @if (Perms.Has(Perm.ContractsCreate) && Model.Status == ContractStatus.Rascunho) { @if (Model.Kind == "SERVICO") { <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@Model.Id"><i class="bi bi-pencil"></i> Editar rascunho</a> }<form method="post" asp-action="Send" asp-route-id="@Model.Id" id="sendForm">@if (report?.NeedsConfirmation == true && report.CanSend) { <label class="small me-1"><input type="checkbox" name="confirmWarnings" value="true" required /> Revisei as advertências</label> }<button class="btn btn-sm btn-success" disabled="@(report != null && !report.CanSend)" title="@(report != null && !report.CanSend ? "Há erros críticos no checklist" : "")">Enviar p/ assinatura</button></form> }
         @if (Perms.Has(Perm.ContractsCreate) && (Model.Status is ContractStatus.Rascunho or ContractStatus.AguardandoAssinatura)) { <form method="post" asp-action="Cancel" asp-route-id="@Model.Id" data-confirm="Cancelar este contrato?"><button class="btn btn-sm btn-outline-danger">Cancelar</button></form> }
     </div></div>
-    <div class="card-body"><pre class="doc">@Model.RenderedText</pre></div>
+    @if (report != null) { <div class="card-body border-bottom"><div class="fw-semibold mb-2">Checklist pré-contratual</div>@foreach (var area in ContractValidationReportAreas(report)) { var its = report.Items.Where(i => i.Area == area).ToList(); <div class="small mb-1"><strong>@area</strong> @if (!its.Any()) { <span class="badge bg-success">OK</span> } @foreach (var i in its) { <div class="@(i.Severity == Severity.Critical ? "text-danger" : i.Severity == Severity.Warning ? "text-warning-emphasis" : "text-muted")">@(i.Severity == Severity.Critical ? "✖ Erro crítico" : i.Severity == Severity.Warning ? "⚠ Advertência" : "ℹ Informação"): @i.Message@if (i.Where != null) { <span class="text-muted"> (@i.Where)</span> }</div> }</div> }</div> }
+    <div class="card-body"><div class="doc-md">@Html.Raw(ContractMarkdown.ToHtml(ContractService.DisplayText(Model)))</div></div>
     <div class="card-footer small text-muted">Hash do documento: <code>@Model.DocumentHash</code>@if (Model.FinalPdfHash != null) { <text><br />Hash do PDF final: <code>@Model.FinalPdfHash</code></text> }</div></div></div>
 <div class="col-lg-5">
     @if (Model.Kind == "SERVICO")

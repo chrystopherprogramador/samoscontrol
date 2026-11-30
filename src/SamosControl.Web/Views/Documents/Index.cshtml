@@ -1,0 +1,53 @@
+@model List<WorkDocument>
+@{
+    var impl = (Implementation)ViewBag.Impl; ViewData["Title"] = "Documentos da implantação";
+    var versions = (Dictionary<int, List<WorkDocumentVersion>>)ViewBag.Versions; var comments = (Dictionary<int, List<WorkDocumentComment>>)ViewBag.Comments;
+    bool canManage = ViewBag.CanManage, canApprove = ViewBag.CanApprove;
+    string Badge(DocumentStatus s) => s switch { DocumentStatus.Aprovado => "bg-success", DocumentStatus.Rejeitado => "bg-danger", DocumentStatus.Solicitado => "bg-warning text-dark", _ => "bg-info text-dark" };
+}
+<div class="mb-2 small"><a asp-controller="Implementations" asp-action="Details" asp-route-id="@impl.Id">← Implantação</a></div>
+<h5>Central de documentos</h5>
+@if (canManage)
+{
+    <div class="row g-2 mb-3">
+        <form method="post" asp-action="Upload" enctype="multipart/form-data" class="col-lg-7 card card-body row g-2 flex-row mx-0"><input type="hidden" name="implementationId" value="@impl.Id" />
+            <div class="col-md-5"><input name="title" class="form-control form-control-sm" placeholder="Título do documento" maxlength="200" required /></div>
+            <div class="col-md-3"><input name="category" class="form-control form-control-sm" placeholder="Categoria" list="docCats" /><datalist id="docCats"><option>Contrato</option><option>Certificado digital</option><option>Fiscal</option><option>Cadastro</option><option>Evidência</option><option>Outros</option></datalist></div>
+            <div class="col-md-4"><input type="file" name="file" class="form-control form-control-sm" required /></div>
+            <div class="col-12 d-flex gap-3 align-items-center"><div class="form-check"><input type="checkbox" class="form-check-input" name="sensitive" value="true" id="sens" /><label class="form-check-label small" for="sens">Sensível (criptografado)</label></div>
+                <span class="small text-muted">Certificados (.pfx, .p12, .pem, .key) são sempre tratados como sensíveis. Máx. 25 MB.</span><button class="btn btn-sm btn-primary ms-auto">Enviar</button></div></form>
+        <form method="post" asp-action="RequestDoc" class="col-lg-5 card card-body row g-2 flex-row mx-0"><input type="hidden" name="implementationId" value="@impl.Id" />
+            <div class="col-12"><input name="title" class="form-control form-control-sm" placeholder="Solicitar documento ao cliente" maxlength="200" required /></div>
+            <div class="col-md-6"><input name="category" class="form-control form-control-sm" placeholder="Categoria" /></div>
+            <div class="col-md-6 d-flex align-items-center"><div class="form-check"><input type="checkbox" class="form-check-input" name="clientVisible" value="true" id="cv" checked /><label class="form-check-label small" for="cv">Visível no portal</label></div></div>
+            <div class="col-12"><button class="btn btn-sm btn-outline-primary">Solicitar</button></div></form>
+    </div>
+}
+@foreach (var d in Model)
+{
+    var vs = versions.TryGetValue(d.Id, out var vl) ? vl : new(); var cs = comments.TryGetValue(d.Id, out var cl) ? cl : new();
+    <div class="card mb-2"><div class="card-header d-flex flex-wrap gap-2 align-items-center"><strong class="flex-grow-1">@d.Title</strong><span class="badge bg-secondary">@d.Category</span>
+        @if (d.IsSensitive) { <span class="badge bg-dark">sensível</span> }<span class="badge @Badge(d.Status)">@d.Status</span></div>
+    <div class="card-body small">
+        @foreach (var v in vs)
+        {
+            <div>v@(v.Version) · <a asp-action="Download" asp-route-id="@d.Id" asp-route-version="@v.Version">@v.FileName</a> · @((v.Size / 1024.0).ToString("0.#")) KB · @v.UploadedBy · @v.UploadedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · <code title="SHA-256">@v.Sha256.Substring(0, 12)…</code></div>
+        }
+        @if (vs.Count == 0) { <span class="text-muted">Aguardando envio.</span> }
+        @if (!string.IsNullOrWhiteSpace(d.ReviewNote)) { <div class="mt-1 text-muted">Revisão: @d.ReviewNote</div> }
+        @foreach (var c in cs) { <div class="border-top mt-1 pt-1"><strong>@c.Author</strong> <span class="text-muted">@c.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</span> — @c.Text</div> }
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <form method="post" asp-action="Comment" class="d-flex gap-1"><input type="hidden" name="id" value="@d.Id" /><input type="hidden" name="implementationId" value="@impl.Id" /><input name="text" class="form-control form-control-sm" placeholder="Comentar" maxlength="2000" required /><button class="btn btn-sm btn-outline-secondary">+</button></form>
+            @if (canManage)
+            {
+                <form method="post" asp-action="Upload" enctype="multipart/form-data" class="d-flex gap-1"><input type="hidden" name="implementationId" value="@impl.Id" /><input type="hidden" name="documentId" value="@d.Id" /><input type="file" name="file" class="form-control form-control-sm" required /><button class="btn btn-sm btn-outline-primary">Nova versão</button></form>
+            }
+            @if (canApprove && d.Status == DocumentStatus.Enviado)
+            {
+                <form method="post" asp-action="Review" class="d-flex gap-1"><input type="hidden" name="id" value="@d.Id" /><input type="hidden" name="implementationId" value="@impl.Id" /><input name="note" class="form-control form-control-sm" placeholder="Observação (obrigatória p/ rejeitar)" />
+                    <button name="approve" value="true" class="btn btn-sm btn-success">Aprovar</button><button name="approve" value="false" class="btn btn-sm btn-danger">Rejeitar</button></form>
+            }
+        </div>
+    </div></div>
+}
+@if (Model.Count == 0) { <div class="text-muted text-center py-4">Nenhum documento.</div> }

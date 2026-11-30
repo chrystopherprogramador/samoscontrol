@@ -1,0 +1,18 @@
+@model List<ContractProduct>
+@{ ViewData["Title"] = "Produtos e serviços"; }
+<p class="text-muted small">Catálogo usado na criação de contratos (variáveis <code>{produto_nome}</code> e <code>{servicos_descricao}</code>). Alterações não afetam contratos já criados.</p>
+@foreach (var p in Model)
+{
+    <form method="post" asp-action="Save" class="card mb-2"><div class="card-body row g-2">
+        <input type="hidden" name="id" value="@p.Id" />
+        <div class="col-md-4"><label class="form-label small">Nome</label><input name="name" value="@p.Name" class="form-control" maxlength="200" required /></div>
+        <div class="col-md-6"><label class="form-label small">Descrição / escopo padrão</label><textarea name="description" class="form-control" rows="3" maxlength="4000">@p.Description</textarea></div>
+        <div class="col-md-2 d-flex flex-column justify-content-between"><label class="small"><input type="checkbox" name="isActive" value="true" checked="@p.IsActive" /> Ativo</label><button class="btn btn-sm btn-primary">Salvar</button></div>
+    </div></form>
+}
+<form method="post" asp-action="Save" class="card border-primary"><div class="card-header">Novo produto</div><div class="card-body row g-2">
+    <input type="hidden" name="id" value="0" />
+    <div class="col-md-4"><label class="form-label small">Nome</label><input name="name" class="form-control" maxlength="200" required placeholder="Ex.: Samos Motel – Licenciamento SaaS" /></div>
+    <div class="col-md-6"><label class="form-label small">Descrição / escopo padrão</label><textarea name="description" class="form-control" rows="3" maxlength="4000"></textarea></div>
+    <div class="col-md-2 d-flex align-items-end"><button class="btn btn-primary">Adicionar</button></div>
+</div></form>

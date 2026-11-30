@@ -1,8 +1,8 @@
-@model CustomerForm
+﻿@model CustomerForm
 @{ ViewData["Title"] = Model.Id == 0 ? "Novo cliente" : "Editar cliente"; }
 <form method="post" class="card"><div class="card-body"><div class="row g-3">
     <div class="col-md-8"><label class="form-label">Nome *</label><input asp-for="Name" class="form-control" required maxlength="200" /></div>
-    <div class="col-md-4"><label class="form-label">CPF/CNPJ</label><input asp-for="Document" class="form-control" maxlength="30" /></div>
+    <div class="col-md-4"><label class="form-label">CPF/CNPJ</label><input asp-for="Document" class="form-control" maxlength="30" /></div><div class="col-md-4"><label class="form-label">Representante legal</label><input asp-for="LegalRepresentative" class="form-control" maxlength="200" /></div><div class="col-md-4"><label class="form-label">CPF do representante</label><input asp-for="LegalRepresentativeDocument" class="form-control" maxlength="30" /></div><div class="col-md-4"><label class="form-label">Cargo / qualidade do representante</label><input asp-for="LegalRepresentativeRole" class="form-control" maxlength="100" placeholder="Ex.: Sócio-administrador" /></div>
     <div class="col-md-4"><label class="form-label">E-mail</label><input asp-for="Email" type="email" class="form-control" maxlength="200" /></div>
     <div class="col-md-4"><label class="form-label">Telefone</label><input asp-for="Phone" class="form-control" maxlength="40" /></div>
     <div class="col-md-4"><label class="form-label">WhatsApp</label><input asp-for="WhatsApp" class="form-control" maxlength="40" placeholder="(65) 99999-9999 ou +351 924 698 607" /><div class="form-text">Sem DDI = Brasil (+55). Para outro país, digite com +DDI.</div></div>

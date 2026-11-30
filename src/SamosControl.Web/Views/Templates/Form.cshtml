@@ -1,10 +1,94 @@
 @model TemplateForm
-@{ ViewData["Title"] = Model.Id == 0 ? "Novo modelo" : "Editar modelo"; }
-<form method="post" class="card"><div class="card-body">
-    <div class="mb-3"><label class="form-label">Nome *</label><input asp-for="Name" class="form-control" required maxlength="150" /></div>
-    <div class="mb-3"><label class="form-label">Texto do contrato *</label><textarea asp-for="Body" class="form-control font-monospace" rows="22" required></textarea>
-        <div class="form-text">Linhas iniciadas com <code>#&nbsp;</code> viram títulos. Placeholders disponíveis:
-        <code>{{CLIENTE_NOME}}</code> <code>{{CLIENTE_CPF_CNPJ}}</code> <code>{{CLIENTE_ENDERECO}}</code> <code>{{CLIENTE_EMAIL}}</code>
-        <code>{{EMPRESA_NOME}}</code> <code>{{EMPRESA_CNPJ}}</code> <code>{{SERVICO}}</code> <code>{{VALOR}}</code> <code>{{VENCIMENTO}}</code> <code>{{DATA_CONTRATO}}</code></div></div>
-    <div class="form-check"><input asp-for="IsActive" class="form-check-input" /><label class="form-check-label">Modelo ativo</label></div>
-</div><div class="card-footer"><button class="btn btn-primary">Salvar</button> <a class="btn btn-outline-secondary" asp-action="Index">Cancelar</a></div></form>
+@using SamosControl.Application
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Novo modelo" : "Editar modelo";
+    var variables = (IReadOnlyList<VariableDef>)ViewBag.Variables;
+    var customers = (List<Customer>)ViewBag.Customers;
+    var versions = (List<ContractTemplateVersion>)ViewBag.Versions;
+}
+<div class="row g-3">
+<div class="col-xl-8">
+<form method="post" class="card" id="tplForm"><div class="card-body">
+    <div class="row g-3 mb-3">
+        <div class="col-md-8"><label class="form-label">Nome *</label><input asp-for="Name" class="form-control" required maxlength="150" /></div>
+        <div class="col-md-4"><label class="form-label">Estilo visual</label>
+            <select asp-for="StyleKey" class="form-select" id="styleKey"><option value="">(padrão global)</option>@foreach (var s in DocumentStyles.All) { <option value="@s.Key" selected="@(s.Key == Model.StyleKey)">@s.Name</option> }</select></div>
+    </div>
+    <div class="mb-2"><label class="form-label">Texto do contrato *</label>
+        <div class="btn-toolbar gap-1 mb-1" role="toolbar" aria-label="Formatação">
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="bold" title="Negrito"><i class="bi bi-type-bold"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="italic" title="Itálico"><i class="bi bi-type-italic"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="underline" title="Sublinhado"><i class="bi bi-type-underline"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="h1" title="Título">H1</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="h2" title="Subtítulo">H2</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="ul" title="Lista"><i class="bi bi-list-ul"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="ol" title="Lista numerada"><i class="bi bi-list-ol"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="quote" title="Citação"><i class="bi bi-quote"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="table" title="Tabela"><i class="bi bi-table"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="hr" title="Separador"><i class="bi bi-hr"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fmt" data-fmt="link" title="Link"><i class="bi bi-link-45deg"></i></button>
+        </div>
+        <textarea asp-for="Body" class="form-control font-monospace" rows="24" required id="tplBody"></textarea>
+        <div id="validation" class="small mt-2" aria-live="polite"></div>
+        <div class="form-text">Markdown: <code># Título</code>, <code>**negrito**</code>, <code>*itálico*</code>, <code>++sublinhado++</code>, listas, tabelas e <code>---</code>. Variáveis: <code>{nome}</code> (modelos antigos com <code>{{NOME}}</code> continuam funcionando). Seção opcional: <code>{{#condicoes_especiais}}...{{/condicoes_especiais}}</code>.</div></div>
+    <details class="mb-3"><summary class="small fw-semibold">Parâmetros contratuais específicos deste modelo (sobrescrevem a configuração global; o contrato pode sobrescrever novamente)</summary><div class="row g-2 mt-1">
+        <div class="col-md-3"><label class="form-label small">Multa (%)</label><input name="Params.LatePenalty" value="@Model.Params?.LatePenalty" class="form-control form-control-sm" /></div>
+        <div class="col-md-3"><label class="form-label small">Juros mensais (%)</label><input name="Params.Interest" value="@Model.Params?.Interest" class="form-control form-control-sm" /></div>
+        <div class="col-md-3"><label class="form-label small">Índice de reajuste</label><input name="Params.AdjustIndex" value="@Model.Params?.AdjustIndex" class="form-control form-control-sm" /></div>
+        <div class="col-md-3"><label class="form-label small">Periodicidade (meses)</label><input name="Params.AdjustMonths" value="@Model.Params?.AdjustMonths" class="form-control form-control-sm" /></div>
+        <div class="col-md-3"><label class="form-label small">Reajuste mínimo (%)</label><input name="Params.AdjustMin" value="@Model.Params?.AdjustMin" class="form-control form-control-sm" /></div>
+        <div class="col-md-3"><label class="form-label small">Aviso prévio (dias)</label><input name="Params.NoticeDays" value="@Model.Params?.NoticeDays" class="form-control form-control-sm" /></div>
+        <div class="col-md-3"><label class="form-label small">Suspensão (dias)</label><input name="Params.SuspensionDays" value="@Model.Params?.SuspensionDays" class="form-control form-control-sm" /></div>
+        <div class="col-md-3"><label class="form-label small">Rescisão (dias)</label><input name="Params.TerminationDays" value="@Model.Params?.TerminationDays" class="form-control form-control-sm" /></div>
+        <div class="col-12"><label class="form-label small">Foro</label><input name="Params.Forum" value="@Model.Params?.Forum" class="form-control form-control-sm" /><div class="form-text">Em branco = usa a configuração global (Configurações &gt; Contratos).</div></div>
+    </div></details>
+    <div class="row g-3 mb-3">
+        <div class="col-md-8"><label class="form-label">Observação desta alteração (histórico)</label><input asp-for="ChangeNote" class="form-control" maxlength="300" /></div>
+        <div class="col-md-4 d-flex align-items-end"><div class="form-check"><input asp-for="IsActive" class="form-check-input" /><label class="form-check-label">Modelo ativo</label></div></div>
+    </div>
+</div><div class="card-footer d-flex gap-2 flex-wrap">
+    <button class="btn btn-primary">Salvar @(Model.Id != 0 ? "(nova versão)" : "")</button>
+    <a class="btn btn-outline-secondary" asp-action="Index">Voltar</a>
+    <span class="ms-auto d-flex gap-2 flex-wrap">
+        <select class="form-select form-select-sm" id="pvCustomer" style="max-width:240px" aria-label="Cliente para pré-visualização"><option value="">Dados fictícios (demonstração)</option>@foreach (var c in customers) { <option value="@c.Id">@c.Name</option> }</select>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="pvHtml">Pré-visualizar</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="pvPdf">Ver PDF</button>
+    </span>
+</div></form>
+@if (Model.Id != 0)
+{
+    <form method="post" asp-action="Duplicate" asp-route-id="@Model.Id" class="mt-2"><button class="btn btn-sm btn-outline-secondary">Duplicar modelo</button></form>
+}
+<div class="card mt-3 d-none" id="pvCard"><div class="card-header">Pré-visualização <span id="pvBadge" class="badge bg-warning text-dark d-none">DEMONSTRAÇÃO — dados fictícios</span></div>
+    <div class="card-body"><div id="pvProblems" class="alert alert-warning small d-none"></div><div id="pvBody" class="doc-preview"></div></div></div>
+@if (versions.Count > 0)
+{
+    <div class="card mt-3"><div class="card-header">Histórico de alterações</div><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Versão</th><th>Nome</th><th>Por</th><th>Quando</th><th>Observação</th><th></th></tr></thead><tbody>
+    @foreach (var v in versions)
+    {
+        <tr><td>v@v.Version</td><td>@v.Name</td><td>@v.ChangedBy</td><td class="small">@v.ChangedAt.Local()</td><td class="small">@v.Note</td>
+        <td><form method="post" asp-action="Restore" asp-route-id="@Model.Id" asp-route-version="@v.Version"><button class="btn btn-sm btn-outline-secondary">Restaurar</button></form></td></tr>
+    }
+    </tbody></table></div></div>
+}
+</div>
+
+<div class="col-xl-4"><div class="card position-sticky" style="top:1rem"><div class="card-header">Variáveis</div>
+    <div class="card-body pb-2"><input type="search" class="form-control form-control-sm" id="varSearch" placeholder="Pesquisar variável..." aria-label="Pesquisar variável" />
+    <div class="small text-muted mt-1"><span class="badge bg-danger">obrig.</span> impede o envio para assinatura se estiver sem valor.</div></div>
+    <div style="max-height:70vh;overflow:auto" id="varList">
+    @foreach (var g in variables.GroupBy(v => v.Category))
+    {
+        <div class="px-3 pt-2 fw-semibold small text-uppercase text-muted var-cat">@g.Key</div>
+        @foreach (var v in g)
+        {
+            <button type="button" class="list-group-item list-group-item-action border-0 border-top var-item" data-key="@v.Key" data-search="@((v.Key + " " + v.Label + " " + v.Description).ToLowerInvariant())">
+                <div class="d-flex justify-content-between"><code>{@v.Key}</code>@if (v.Required && !v.Volatile) { <span class="badge bg-danger">obrig.</span> }</div>
+                <div class="small">@v.Label — @v.Description</div>
+                <div class="small text-muted">Ex.: @v.Example</div>
+            </button>
+        }
+    }
+    </div></div></div>
+</div>
+@section Scripts { <script src="~/js/template-editor.js" asp-append-version="true"></script> }

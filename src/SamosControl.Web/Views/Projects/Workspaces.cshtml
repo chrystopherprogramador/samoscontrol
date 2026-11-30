@@ -1,0 +1,36 @@
+@model List<Workspace>
+@{
+    ViewData["Title"] = "Workspaces";
+    var counts = (Dictionary<int, int>)ViewBag.Counts; var canManage = Perms.Has(Perm.ProjectsManage);
+}
+<div class="mb-2 small"><a asp-action="Index">← Projetos</a></div>
+<h5>Workspaces</h5>
+<div class="card mb-3"><div class="table-responsive"><table class="table mb-0 align-middle"><thead><tr><th>Nome</th><th>Departamento</th><th>Pertence a</th><th>Projetos</th><th></th></tr></thead><tbody>
+@foreach (var w in Model)
+{
+    <tr class="@(w.IsArchived ? "text-muted" : "")">
+        @if (canManage)
+        {
+            <form method="post" asp-action="SaveWorkspace" id="f@(w.Id)"><input type="hidden" name="id" value="@w.Id" /><input type="hidden" name="returnTo" value="workspaces" /></form>
+            <td><input form="f@(w.Id)" name="name" value="@w.Name" class="form-control form-control-sm" maxlength="120" required /></td>
+            <td><input form="f@(w.Id)" name="department" value="@w.Department" class="form-control form-control-sm" maxlength="60" /></td>
+            <td><select form="f@(w.Id)" name="parentId" class="form-select form-select-sm"><option value="">— (raiz)</option>@foreach (var o in Model.Where(o => o.Id != w.Id)) { <option value="@o.Id" selected="@(w.ParentId == o.Id)">@o.Name</option> }</select></td>
+            <td>@(counts.TryGetValue(w.Id, out var n) ? n : 0)</td>
+            <td class="text-nowrap"><button form="f@(w.Id)" class="btn btn-sm btn-outline-primary">Salvar</button>
+                <form method="post" asp-action="ArchiveWorkspace" asp-route-id="@w.Id" class="d-inline"><button class="btn btn-sm btn-outline-secondary">@(w.IsArchived ? "Restaurar" : "Arquivar")</button></form></td>
+        }
+        else
+        {
+            <td>@w.Name</td><td>@w.Department</td><td>@(Model.FirstOrDefault(o => o.Id == w.ParentId)?.Name ?? "—")</td><td>@(counts.TryGetValue(w.Id, out var n2) ? n2 : 0)</td><td></td>
+        }
+    </tr>
+}
+</tbody></table></div></div>
+@if (canManage)
+{
+    <form method="post" asp-action="SaveWorkspace" class="card card-body row g-2 flex-row mx-0"><input type="hidden" name="id" value="0" /><input type="hidden" name="returnTo" value="workspaces" />
+        <div class="col-md-4"><input name="name" class="form-control" placeholder="Novo workspace" maxlength="120" required /></div>
+        <div class="col-md-3"><input name="department" class="form-control" placeholder="Departamento" maxlength="60" /></div>
+        <div class="col-md-3"><select name="parentId" class="form-select"><option value="">— (raiz)</option>@foreach (var o in Model) { <option value="@o.Id">@o.Name</option> }</select></div>
+        <div class="col-md-2"><button class="btn btn-primary w-100">Adicionar</button></div></form>
+}

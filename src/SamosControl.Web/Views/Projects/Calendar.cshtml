@@ -1,0 +1,24 @@
+@model List<WorkTask>
+@{
+    ViewData["Title"] = "Calendário";
+    var projects = (Dictionary<int, string>)ViewBag.Projects; var month = (DateTime)ViewBag.Month;
+    var start = month.AddDays(-(((int)month.DayOfWeek + 6) % 7)); var days = ((int)((month.AddMonths(1) - start).TotalDays) + 6) / 7 * 7;
+    var prev = month.AddMonths(-1); var next = month.AddMonths(1); var canManage = Perms.Has(Perm.ProjectsManage) || Perms.Has(Perm.ImplManage);
+    var pt = new System.Globalization.CultureInfo("pt-BR");
+}
+<div class="d-flex align-items-center gap-2 mb-3"><a class="btn btn-outline-secondary btn-sm" asp-action="Calendar" asp-route-year="@prev.Year" asp-route-month="@prev.Month">‹</a>
+    <h5 class="mb-0">@month.ToString("MMMM 'de' yyyy", pt)</h5><a class="btn btn-outline-secondary btn-sm" asp-action="Calendar" asp-route-year="@next.Year" asp-route-month="@next.Month">›</a>
+    <a class="btn btn-outline-secondary btn-sm ms-auto" asp-action="Index">Projetos</a></div>
+<div class="row row-cols-7 g-1">
+@foreach (var h in new[] { "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom" }) { <div class="col small text-muted text-center">@h</div> }
+@for (var i = 0; i < days; i++)
+{
+    var d = start.AddDays(i); var items = Model.Where(t => t.DueDate!.Value.ToLocalTime().Date == d.Date).ToList();
+    <div class="col"><div class="border rounded p-1 @(d.Month == month.Month ? "" : "opacity-50")" style="min-height:96px"><div class="small fw-semibold">@d.Day</div>
+        @foreach (var t in items)
+        {
+            <div class="small text-truncate"><a asp-action="Task" asp-route-id="@t.Id" class="text-decoration-none @(WorkStatus.IsClosed(t.Status) ? "text-success" : t.DueDate < DateTime.UtcNow ? "text-danger" : "")" title="@(projects.TryGetValue(t.ProjectId, out var pn) ? pn : "")">@t.Title</a></div>
+        }</div></div>
+}
+</div>
+<div class="small text-muted mt-2">Para reagendar, abra a atividade e altere o prazo.</div>

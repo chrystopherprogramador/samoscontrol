@@ -1,0 +1,32 @@
+@model Implementation
+@{
+    Layout = "_Bare"; ViewData["Title"] = "Acompanhamento da implantação"; ViewData["Width"] = "860px";
+    var tasks = (List<(string Title, string Status, DateTime? DueDate)>)ViewBag.Tasks; var blockers = (List<ImplementationBlocker>)ViewBag.Blockers;
+    var requests = (List<WorkDocument>)ViewBag.Requests; string token = ViewBag.Token;
+}
+<div class="card"><div class="card-body p-4">
+    <h1 class="h5">Acompanhamento da implantação</h1>
+    <div class="progress mb-1" style="height:14px"><div class="progress-bar" style="width:@(ViewBag.Progress)%">@(ViewBag.Progress)%</div></div>
+    <p class="small text-muted">Progresso baseado nas atividades concluídas.</p>
+    @if (TempData["PortalMsg"] is string pm) { <div class="alert alert-success py-2">@pm</div> }
+    @if (TempData["PortalErr"] is string pe) { <div class="alert alert-danger py-2">@pe</div> }
+    @if (blockers.Count > 0)
+    {
+        <h2 class="h6 mt-3">Pendências do cliente</h2>
+        <ul class="small">@foreach (var b in blockers) { <li>@b.Reason</li> }</ul>
+    }
+    @if (requests.Count > 0)
+    {
+        <h2 class="h6 mt-3">Documentos solicitados</h2>
+        @foreach (var d in requests)
+        {
+            <form method="post" action="/portal/@token/upload/@d.Id" enctype="multipart/form-data" class="d-flex gap-2 align-items-center mb-2"><span class="small flex-grow-1">@d.Title @(d.Status == DocumentStatus.Rejeitado ? "(rejeitado: " + d.ReviewNote + ")" : "")</span>
+                <input type="file" name="file" class="form-control form-control-sm" style="max-width:260px" required /><button class="btn btn-sm btn-primary">Enviar</button>@Html.AntiForgeryToken()</form>
+        }
+    }
+    <h2 class="h6 mt-3">Etapas</h2>
+    <table class="table table-sm small mb-0"><tbody>
+    @foreach (var t in tasks) { <tr><td>@t.Title</td><td>@t.Status</td><td>@(t.DueDate?.ToLocalTime().ToString("dd/MM/yyyy") ?? "")</td></tr> }
+    @if (tasks.Count == 0) { <tr><td class="text-muted">Nenhuma etapa publicada.</td></tr> }
+    </tbody></table>
+</div></div>

@@ -1,0 +1,14 @@
+@model ImplementationTemplate
+@{
+    ViewData["Title"] = "Editar template";
+    var products = (List<ContractProduct>)ViewBag.Products;
+}
+<div class="mb-2 small"><a asp-action="Templates">← Templates</a></div>
+<form method="post" asp-action="TemplateSave" class="card"><div class="card-header">@Model.Name · versão atual v@Model.Version (salvar cria v@(Model.Version + 1))</div><div class="card-body row g-2">
+    <div class="col-md-6"><label class="form-label small">Nome</label><input name="name" value="@Model.Name" class="form-control" required maxlength="200" /></div>
+    <div class="col-md-6"><label class="form-label small">Produto</label><select name="productId" class="form-select"><option value="">—</option>@foreach (var p in products) { <option value="@p.Id" selected="@(Model.ProductId == p.Id)">@p.Name</option> }</select></div>
+    <div class="col-12"><label class="form-label small">Descrição</label><input name="description" value="@Model.Description" class="form-control" maxlength="1000" /></div>
+    <div class="col-12"><label class="form-label small">Estrutura (JSON: etapas, pesos, prazos, atividades, condições, checklists)</label><textarea name="structureJson" rows="24" class="form-control font-monospace small" required>@Model.StructureJson</textarea></div>
+    <div class="col-12 form-check ms-2"><input type="checkbox" class="form-check-input" name="activate" value="true" checked id="act" /><label class="form-check-label" for="act">Ativar a nova versão</label></div>
+    <div class="col-12"><button class="btn btn-primary">Salvar nova versão</button></div>
+</div></form>

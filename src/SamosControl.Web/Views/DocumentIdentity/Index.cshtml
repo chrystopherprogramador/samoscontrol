@@ -1,0 +1,123 @@
+@model VisualSettings
+@using SamosControl.Application
+@{
+    ViewData["Title"] = "Identidade Visual dos documentos";
+    var defaultStyle = (string)ViewBag.DefaultStyle;
+    string Chk(bool b) => b ? "checked" : "";
+    string F(double? d) => d?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+    var logo = Model.Logo; var wm = Model.WatermarkImage; var w = Model.Watermark;
+}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div class="text-muted small">Configurações &rsaquo; Documentos e Contratos &rsaquo; <strong>Identidade Visual</strong></div>
+    <a class="btn btn-outline-secondary btn-sm" asp-controller="Settings" asp-action="Index" asp-route-category="contratos">Condições padrão dos contratos</a>
+</div>
+<div class="alert alert-info small">As alterações valem apenas para novos documentos. Contratos já enviados para assinatura ou assinados guardam uma cópia imutável da identidade visual usada no envio.</div>
+
+<div class="row g-3">
+<div class="col-xl-7">
+    <div class="card mb-3"><div class="card-header">Logomarca</div><div class="card-body">
+        <div class="row g-3 align-items-center">
+            <div class="col-md-5 text-center">
+                @if (logo != null) { <div class="border rounded p-2 bg-light"><img src="@Url.Action("Asset", new { slot = "logo", v = logo.Sha256 })" alt="Logomarca" style="max-width:100%;max-height:90px" /></div><div class="small text-muted mt-1">@logo.Name · @logo.Kind.ToUpperInvariant() · @logo.Width×@logo.Height</div> }
+                else { <div class="text-muted small border rounded p-3">Nenhuma logomarca enviada.</div> }
+            </div>
+            <div class="col-md-7">
+                <form method="post" asp-action="Upload" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+                    <input type="hidden" name="slot" value="logo" />
+                    <input type="file" name="file" class="form-control form-control-sm" accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml" required />
+                    <button class="btn btn-sm btn-primary">@(logo == null ? "Enviar" : "Substituir")</button>
+                </form>
+                @if (logo != null) { <form method="post" asp-action="RemoveAsset" class="mt-2"><input type="hidden" name="slot" value="logo" /><button class="btn btn-sm btn-outline-danger">Remover</button></form> }
+                <div class="form-text">PNG (inclusive transparente), JPEG ou SVG (sanitizado). Máx. 2 MB (SVG 512 KB).</div>
+            </div>
+        </div>
+    </div></div>
+
+    <form method="post" asp-action="Save" id="identityForm">
+    <div class="card mb-3"><div class="card-header">Posição e tamanho da logomarca</div><div class="card-body">
+        <div class="row g-3">
+        @foreach (var (p, title, b) in new[] { ("cover", "Capa", Model.CoverLogo), ("header", "Cabeçalho das páginas internas", Model.HeaderLogo) })
+        {
+            <div class="col-md-6"><div class="fw-semibold mb-2">@title</div>
+                <div class="form-check mb-2"><input type="hidden" name="@(p)Show" value="false" /><input class="form-check-input" type="checkbox" name="@(p)Show" value="true" @Chk(b.Show) /><label class="form-check-label">Exibir</label></div>
+                <div class="row g-2">
+                    <div class="col-6"><label class="form-label small">Largura máx. (pt)</label><input type="number" step="1" class="form-control form-control-sm" name="@(p)Width" value="@F(b.Width)" /></div>
+                    <div class="col-6"><label class="form-label small">Altura máx. (pt)</label><input type="number" step="1" class="form-control form-control-sm" name="@(p)Height" value="@F(b.Height)" /></div>
+                    <div class="col-12"><label class="form-label small">Alinhamento</label><select class="form-select form-select-sm" name="@(p)Align"><option value="left" selected="@(b.Align == "left")">Esquerda</option><option value="center" selected="@(b.Align == "center")">Centralizado</option><option value="right" selected="@(b.Align == "right")">Direita</option></select></div>
+                    <div class="col-3"><label class="form-label small">Sup.</label><input type="number" step="1" class="form-control form-control-sm" name="@(p)MarginTop" value="@F(b.MarginTop)" /></div>
+                    <div class="col-3"><label class="form-label small">Inf.</label><input type="number" step="1" class="form-control form-control-sm" name="@(p)MarginBottom" value="@F(b.MarginBottom)" /></div>
+                    <div class="col-3"><label class="form-label small">Esq.</label><input type="number" step="1" class="form-control form-control-sm" name="@(p)MarginLeft" value="@F(b.MarginLeft)" /></div>
+                    <div class="col-3"><label class="form-label small">Dir.</label><input type="number" step="1" class="form-control form-control-sm" name="@(p)MarginRight" value="@F(b.MarginRight)" /></div>
+                </div>
+                <div class="form-text">A proporção original da imagem é sempre preservada.</div>
+            </div>
+        }
+        </div>
+    </div></div>
+
+    <div class="card mb-3"><div class="card-header">Marca-d'água</div><div class="card-body">
+        <div class="row g-3">
+            <div class="col-12"><div class="form-check"><input type="hidden" name="wmEnabled" value="false" /><input class="form-check-input" type="checkbox" name="wmEnabled" value="true" @Chk(w.Enabled) /><label class="form-check-label">Ativar marca-d'água (sempre atrás do conteúdo)</label></div></div>
+            <div class="col-md-4"><label class="form-label small">Tipo</label><select class="form-select form-select-sm" name="wmMode"><option value="logo" selected="@(w.Mode == "logo")">Logomarca institucional</option><option value="image" selected="@(w.Mode == "image")">Imagem personalizada</option><option value="text" selected="@(w.Mode == "text")">Texto</option></select></div>
+            <div class="col-md-8"><label class="form-label small">Texto (tipo Texto)</label><input class="form-control form-control-sm" name="wmText" maxlength="60" value="@w.Text" /></div>
+            <div class="col-md-3"><label class="form-label small">Opacidade (1–30%)</label><input type="number" step="1" class="form-control form-control-sm" name="wmOpacity" value="@F(w.OpacityPercent)" /></div>
+            <div class="col-md-3"><label class="form-label small">Tamanho (% da largura)</label><input type="number" step="1" class="form-control form-control-sm" name="wmSize" value="@F(w.SizePercent)" /></div>
+            <div class="col-md-3"><label class="form-label small">Rotação (°)</label><input type="number" step="1" class="form-control form-control-sm" name="wmRotation" value="@F(w.Rotation)" /></div>
+            <div class="col-md-3"><label class="form-label small">Aplicar em</label><select class="form-select form-select-sm" name="wmScope"><option value="all" selected="@(w.Scope == "all")">Todas as páginas</option><option value="inner" selected="@(w.Scope == "inner")">Somente internas</option></select></div>
+            <div class="col-md-3"><label class="form-label small">Posição horizontal (%)</label><input type="number" step="1" class="form-control form-control-sm" name="wmPosX" value="@F(w.PosX)" /></div>
+            <div class="col-md-3"><label class="form-label small">Posição vertical (%)</label><input type="number" step="1" class="form-control form-control-sm" name="wmPosY" value="@F(w.PosY)" /></div>
+        </div>
+    </div></div>
+
+    <div class="card mb-3"><div class="card-header">Estilo e cores</div><div class="card-body"><div class="row g-3">
+        <div class="col-12"><label class="form-label small">Estilo padrão global</label>
+            <select class="form-select form-select-sm" name="defaultStyle">
+            @foreach (var s in DocumentStyles.All) { <option value="@s.Key" selected="@(s.Key == defaultStyle)">@s.Name — @s.Description</option> }
+            </select><div class="form-text">Cada modelo pode escolher um estilo próprio. Campos de cor em branco usam as cores do estilo.</div></div>
+        @foreach (var (n, label, val) in new[] { ("primary", "Primária", Model.Primary), ("secondary", "Secundária", Model.Secondary), ("titleColor", "Títulos", Model.TitleColor), ("subtitleColor", "Subtítulos", Model.SubtitleColor), ("headerColor", "Cabeçalho", Model.HeaderColor), ("footerColor", "Rodapé", Model.FooterColor), ("borderColor", "Bordas e divisórias", Model.BorderColor), ("tableAccent", "Destaque de tabelas", Model.TableAccent) })
+        {
+            <div class="col-6 col-md-3"><label class="form-label small">@label</label>
+                <div class="input-group input-group-sm"><input type="color" class="form-control form-control-color color-pick" data-target="@n" value="@(val ?? "#000000")" /><input class="form-control" name="@n" value="@val" placeholder="estilo" maxlength="7" /></div></div>
+        }
+    </div></div></div>
+
+    <div class="card mb-3"><div class="card-header">Tipografia</div><div class="card-body"><div class="row g-3">
+        <div class="col-md-4"><label class="form-label small">Família tipográfica (incorporada ao PDF)</label><select class="form-select form-select-sm" name="fontFamily"><option value="">(do estilo)</option>@foreach (var f in DocFonts.Supported) { <option value="@f" selected="@(f == Model.FontFamily)">@f</option> }</select></div>
+        <div class="col-6 col-md-2"><label class="form-label small">Corpo (pt)</label><input type="number" step="0.1" class="form-control form-control-sm" name="bodySize" value="@F(Model.BodySize)" placeholder="estilo" /></div>
+        <div class="col-6 col-md-2"><label class="form-label small">Títulos (pt)</label><input type="number" step="0.5" class="form-control form-control-sm" name="titleSize" value="@F(Model.TitleSize)" placeholder="estilo" /></div>
+        <div class="col-6 col-md-2"><label class="form-label small">Subtítulos (pt)</label><input type="number" step="0.5" class="form-control form-control-sm" name="subtitleSize" value="@F(Model.SubtitleSize)" placeholder="estilo" /></div>
+        <div class="col-6 col-md-2"><label class="form-label small">Auxiliar (pt)</label><input type="number" step="0.1" class="form-control form-control-sm" name="auxSize" value="@F(Model.AuxSize)" placeholder="estilo" /></div>
+        <div class="col-6 col-md-3"><label class="form-label small">Entre linhas</label><input type="number" step="0.05" class="form-control form-control-sm" name="lineSpacing" value="@F(Model.LineSpacing)" placeholder="estilo" /></div>
+        <div class="col-6 col-md-3"><label class="form-label small">Entre parágrafos (pt)</label><input type="number" step="0.5" class="form-control form-control-sm" name="paragraphSpacing" value="@F(Model.ParagraphSpacing)" placeholder="estilo" /></div>
+    </div></div></div>
+
+    <div class="card mb-3"><div class="card-header">Página</div><div class="card-body"><div class="row g-3">
+        <div class="col-12 small text-muted">Formato: A4.</div>
+        <div class="col-6 col-md-3"><label class="form-label small">Margem superior (pt)</label><input type="number" step="1" class="form-control form-control-sm" name="marginTop" value="@F(Model.MarginTop)" /></div>
+        <div class="col-6 col-md-3"><label class="form-label small">Margem inferior (pt)</label><input type="number" step="1" class="form-control form-control-sm" name="marginBottom" value="@F(Model.MarginBottom)" /></div>
+        <div class="col-6 col-md-3"><label class="form-label small">Margem esquerda (pt)</label><input type="number" step="1" class="form-control form-control-sm" name="marginLeft" value="@F(Model.MarginLeft)" /></div>
+        <div class="col-6 col-md-3"><label class="form-label small">Margem direita (pt)</label><input type="number" step="1" class="form-control form-control-sm" name="marginRight" value="@F(Model.MarginRight)" /></div>
+        @foreach (var (n, label, on) in new[] { ("showHeader", "Exibir cabeçalho", Model.ShowHeader), ("showFooter", "Exibir rodapé", Model.ShowFooter), ("pageNumbers", "Numeração de páginas", Model.PageNumbers), ("showCompany", "Identificação da empresa", Model.ShowCompany), ("showContractId", "Identificador do contrato", Model.ShowContractId), ("showTemplateVersion", "Versão do modelo", Model.ShowTemplateVersion), ("showVerifyCode", "Código público de verificação", Model.ShowVerifyCode) })
+        {
+            <div class="col-6 col-md-4"><div class="form-check"><input type="hidden" name="@n" value="false" /><input class="form-check-input" type="checkbox" name="@n" value="true" @Chk(on) /><label class="form-check-label small">@label</label></div></div>
+        }
+    </div></div></div>
+    <button class="btn btn-primary">Salvar identidade visual</button>
+    </form>
+
+    <div class="card mt-3"><div class="card-header">Imagem da marca-d'água personalizada</div><div class="card-body">
+        @if (wm != null) { <div class="mb-2 border rounded p-2 bg-light d-inline-block"><img src="@Url.Action("Asset", new { slot = "watermark", v = wm.Sha256 })" alt="Marca-d'água" style="max-height:80px;max-width:240px" /></div> }
+        <form method="post" asp-action="Upload" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+            <input type="hidden" name="slot" value="watermark" />
+            <input type="file" name="file" class="form-control form-control-sm" accept=".png,.jpg,.jpeg,.svg" required />
+            <button class="btn btn-sm btn-primary">@(wm == null ? "Enviar" : "Substituir")</button>
+        </form>
+        @if (wm != null) { <form method="post" asp-action="RemoveAsset" class="mt-2"><input type="hidden" name="slot" value="watermark" /><button class="btn btn-sm btn-outline-danger">Remover</button></form> }
+    </div></div>
+</div>
+
+<div class="col-xl-5"><div class="card position-sticky" style="top:1rem"><div class="card-header d-flex justify-content-between align-items-center">Pré-visualização (demonstração)
+    <span><button type="button" class="btn btn-sm btn-outline-secondary" id="pvPrev">&lsaquo;</button> <span id="pvPage" class="small">1</span>/<span id="pvPages" class="small">1</span> <button type="button" class="btn btn-sm btn-outline-secondary" id="pvNext">&rsaquo;</button></span></div>
+    <div class="card-body text-center"><img id="pvImg" alt="Pré-visualização do documento de demonstração" class="img-fluid border" style="max-height:78vh" /><div id="pvMsg" class="small text-muted mt-2">Documento de demonstração, sem dados reais.</div></div></div></div>
+</div>
+@section Scripts { <script src="~/js/doc-identity.js" asp-append-version="true"></script> }

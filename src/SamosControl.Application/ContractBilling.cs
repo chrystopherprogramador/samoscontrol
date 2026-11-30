@@ -36,8 +36,11 @@ public static class BillingPlan
             var n = Math.Max(1, c.ImplementationInstallments);
             var parts = Split(net, n);
             for (var i = 0; i < n; i++)
-                items.Add(new PlanItem(Implementation, i + 1, parts[i], c.ImplementationFirstDue.Value.Date.AddMonths(i),
-                    $"Implantação - {c.ServiceName ?? c.Title} (parcela {i + 1}/{n})"));
+            {
+                var due = c.ImplementationFirstDue.Value.Date.AddMonths(i);
+                if (InGrace(c, due)) continue;
+                items.Add(new PlanItem(Implementation, i + 1, parts[i], due, $"Implantação - {c.ServiceName ?? c.Title} (parcela {i + 1}/{n})"));
+            }
         }
         if (c.MonthlyValue > 0 && c.MonthlyStart.HasValue)
         {
@@ -47,12 +50,16 @@ public static class BillingPlan
                 var due = MonthlyDue(c, s);
                 if (monthlyUntil.HasValue && due > monthlyUntil.Value.Date) break;
                 if (!c.MonthlyMonths.HasValue && monthlyUntil is null) break; // indefinite needs a horizon
+                if (InGrace(c, due)) continue;
                 items.Add(new PlanItem(Monthly, s, c.MonthlyValue, due,
                     $"Mensalidade - {c.ServiceName ?? c.Title} ({due:MM/yyyy})"));
             }
         }
         return items;
     }
+
+    /// <summary>No charge may fall on or before the end of the financial grace period (carência).</summary>
+    private static bool InGrace(Contract c, DateTime due) => c.GraceEnd.HasValue && due.Date <= c.GraceEnd.Value.Date;
 }
 
 public record ContractBillingResult(int Created, int Failed, bool Closed);
@@ -71,8 +78,26 @@ public class ContractBillingService
 
     public async Task<ContractBillingResult> GenerateAsync(int contractId, CancellationToken ct = default)
     {
+        // One generation at a time per contract (scheduler + signature can race); the DB unique index is the last line of defence.
+        var gate = Gates.GetOrAdd(contractId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try { return await GenerateCoreAsync(contractId, ct); }
+        finally { gate.Release(); }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SemaphoreSlim> Gates = new();
+
+    private async Task<ContractBillingResult> GenerateCoreAsync(int contractId, CancellationToken ct)
+    {
         var c = await _db.Contracts.FirstOrDefaultAsync(x => x.Id == contractId, ct) ?? throw new KeyNotFoundException();
         if (c.Status != ContractStatus.Assinado || c.BillingClosed || c.CustomerId is null) return new(0, 0, c.BillingClosed);
+        // The schedule must correspond to the signed document: never bill from a contract whose protected content no longer matches its hash.
+        if (c.SnapshotJson != null && ContractService.Sha256(c.SnapshotJson) != c.DocumentHash)
+        {
+            _db.ContractEvents.Add(new ContractEvent { ContractId = c.Id, Type = "COBRANCA_FALHOU", Details = "Integridade do documento não confere; cobranças bloqueadas." });
+            await _db.SaveChangesAsync(ct);
+            return new(0, 1, false);
+        }
 
         var today = AppTime.Now.Date;
         var horizon = today.AddDays(HorizonDays);

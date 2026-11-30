@@ -74,6 +74,10 @@ public class Customer : BaseEntity
     [MaxLength(2)] public string? State { get; set; }
     [MaxLength(10)] public string? PostalCode { get; set; }
     [MaxLength(4000)] public string? Notes { get; set; }
+    /// <summary>Legal representative who signs for the customer (contratante_representante).</summary>
+    [MaxLength(200)] public string? LegalRepresentative { get; set; }
+    [MaxLength(30)] public string? LegalRepresentativeDocument { get; set; }
+    [MaxLength(100)] public string? LegalRepresentativeRole { get; set; }
     public bool IsActive { get; set; } = true;
     public int? CompanyId { get; set; }
     public Company? Company { get; set; }

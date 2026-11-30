@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -267,10 +267,11 @@ public class EfiTests
         var db = sc.ServiceProvider.GetRequiredService<AppDbContext>();
         var svc = sc.ServiceProvider.GetRequiredService<ContractService>();
         var tpl = new ContractTemplate { Name = "T", Body = "# C\n{{CLIENTE_NOME}} {{CONDICOES_FINANCEIRAS}}" };
-        var cust = new Customer { Name = "ACME", Document = "12.345.678/0001-90", WhatsApp = "62999990000" };
+        var cust = new Customer { Name = "ACME", Document = "11.222.333/0001-81", WhatsApp = "62999990000" };
         db.ContractTemplates.Add(tpl); db.Customers.Add(cust); await db.SaveChangesAsync();
         var c = await svc.CreateAsync(tpl.Id, cust.Id, null, "Sis", 100m, DateTime.UtcNow.AddDays(3));
-        await svc.SendForSignatureAsync(c.Id);
+        await ContractFixtures.PrepareAsync(sc.ServiceProvider, c.Id);
+        await svc.SendForSignatureAsync(c.Id, true);
 
         var parties = await db.ContractParties.Where(p => p.ContractId == c.Id).ToListAsync();
         Assert.Equal(2, parties.Count);

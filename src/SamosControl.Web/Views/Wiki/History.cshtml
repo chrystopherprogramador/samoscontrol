@@ -1,0 +1,13 @@
+@model List<WikiPageVersion>
+@{
+    var wp = (WikiPage)ViewBag.Page; ViewData["Title"] = "Histórico · " + wp.Title; bool canManage = ViewBag.CanManage;
+}
+<div class="mb-2 small"><a asp-action="Page" asp-route-slug="@wp.Slug">← @wp.Title</a></div>
+<h5>Histórico de versões</h5>
+<div class="card"><table class="table mb-0 align-middle"><thead><tr><th>Versão</th><th>Título</th><th>Quando</th><th>Autor (id)</th><th></th></tr></thead><tbody>
+@foreach (var v in Model)
+{
+    <tr><td>v@(v.Version) @(v.Version == wp.Version ? "(atual)" : "")</td><td>@v.Title</td><td>@v.EditedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td><td>@v.EditedById</td>
+        <td>@if (canManage && v.Version != wp.Version) { <form method="post" asp-action="Restore"><input type="hidden" name="id" value="@wp.Id" /><input type="hidden" name="version" value="@v.Version" /><button class="btn btn-sm btn-outline-primary">Restaurar</button></form> }</td></tr>
+}
+</tbody></table></div>

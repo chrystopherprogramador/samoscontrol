@@ -1,0 +1,111 @@
+@model WorkTask
+@{
+    var p = (WorkProject)ViewBag.Project; var users = (Dictionary<int, string>)ViewBag.Users;
+    ViewData["Title"] = Model.Title;
+    var checks = (List<WorkChecklistItem>)ViewBag.Checklist; var comments = (List<WorkComment>)ViewBag.Comments; var time = (List<WorkTimeEntry>)ViewBag.Time;
+    var history = (List<WorkHistory>)ViewBag.History; var subs = (List<WorkTask>)ViewBag.Subs; dynamic deps = ViewBag.Deps;
+    var blockers = (IEnumerable<string>)ViewBag.Blockers; var siblings = (List<WorkTask>)ViewBag.Siblings;
+    var canManage = Perms.Has(Perm.ProjectsManage) || Perms.Has(Perm.ImplManage);
+}
+<div class="mb-2 small"><a asp-action="Details" asp-route-id="@p.Id">← @p.Code · @p.Name</a></div>
+<div class="row g-3">
+<div class="col-lg-8">
+    <form method="post" asp-action="UpdateTask" asp-route-id="@Model.Id" class="card mb-3"><div class="card-header">Atividade · @Model.Status</div><div class="card-body row g-2">
+        <input type="hidden" name="version" value="@Model.Version" />
+        <div class="col-12"><label class="form-label small">Título</label><input name="title" value="@Model.Title" class="form-control" maxlength="300" required /></div>
+        <div class="col-12"><label class="form-label small">Descrição</label><textarea name="description" class="form-control" rows="4" maxlength="8000">@Model.Description</textarea></div>
+        <div class="col-md-4"><label class="form-label small">Responsável</label><select name="assigneeId" class="form-select"><option value="">—</option>@foreach (var u in users) { <option value="@u.Key" selected="@(Model.AssigneeId == u.Key)">@u.Value</option> }</select></div>
+        <div class="col-md-2"><label class="form-label small">Início</label><input type="date" name="start" value="@Model.StartDate?.ToString("yyyy-MM-dd")" class="form-control" /></div>
+        <div class="col-md-2"><label class="form-label small">Prazo</label><input type="date" name="due" value="@Model.DueDate?.ToString("yyyy-MM-dd")" class="form-control" /></div>
+        <div class="col-md-2"><label class="form-label small">Prioridade</label><select name="priority" class="form-select">@foreach (var pr in Enum.GetValues<WorkPriority>()) { <option value="@pr" selected="@(Model.Priority == pr)">@pr</option> }</select></div>
+        <div class="col-md-2"><label class="form-label small">Estimativa (h)</label><input name="estimatedHours" type="number" step="0.5" min="0" value="@Model.EstimatedHours.ToString(System.Globalization.CultureInfo.InvariantCulture)" class="form-control" /></div>
+        <div class="col-12"><label class="form-label small">Critérios de aceite</label><textarea name="acceptance" class="form-control" rows="2" maxlength="2000">@Model.AcceptanceCriteria</textarea></div>
+        @if (canManage) { <div class="col-12"><button class="btn btn-primary">Salvar</button></div> }
+    </div></form>
+
+    <div class="card mb-3"><div class="card-header">Checklist</div><div class="card-body">
+        @foreach (var c in checks)
+        {
+            <form method="post" asp-action="ToggleCheck" class="d-flex gap-2 align-items-center mb-1"><input type="hidden" name="itemId" value="@c.Id" />
+                <button class="btn btn-sm @(c.Done ? "btn-success" : "btn-outline-secondary")" @(canManage ? "" : "disabled")>@(c.Done ? "✓" : "○")</button><span class="@(c.Done ? "text-decoration-line-through text-muted" : "")">@c.Text</span></form>
+        }
+        @if (checks.Count == 0) { <div class="text-muted small">Sem itens.</div> }
+        @if (canManage) { <form method="post" asp-action="AddCheck" asp-route-id="@Model.Id" class="d-flex gap-2 mt-2"><input name="text" class="form-control" placeholder="Novo item" maxlength="300" required /><button class="btn btn-outline-primary">Adicionar</button></form> }
+    </div></div>
+
+    <div class="card mb-3"><div class="card-header">Comentários</div><div class="card-body">
+        @foreach (var c in comments) { <div class="mb-2"><div class="small text-muted">@(users.TryGetValue(c.UserId, out var cn) ? cn : "?") · @c.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div><div>@c.Text</div></div> }
+        @if (comments.Count == 0) { <div class="text-muted small">Sem comentários.</div> }
+        <form method="post" asp-action="Comment" asp-route-id="@Model.Id" class="d-flex gap-2 mt-2"><input name="text" class="form-control" placeholder="Comentar…" maxlength="4000" required /><button class="btn btn-outline-primary">Enviar</button></form>
+    </div></div>
+
+    <div class="card"><div class="card-header">Histórico</div><div class="card-body small">
+        @foreach (var h in history) { <div>@h.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @(h.UserId.HasValue && users.TryGetValue(h.UserId.Value, out var hn) ? hn : "sistema") · @h.Field: @h.OldValue → @h.NewValue</div> }
+        @if (history.Count == 0) { <span class="text-muted">Sem movimentações.</span> }
+    </div></div>
+</div>
+<div class="col-lg-4">
+    <div class="card mb-3"><div class="card-header">Situação</div><div class="card-body small">
+        <div>Status: <strong>@Model.Status</strong> @if (Model.IsDismissed) { <span class="badge bg-secondary">Dispensada: @Model.DismissReason</span> }</div>
+        @if (Model.Status == WorkStatus.Blocked) { <div class="text-warning">Bloqueio: @Model.BlockedReason</div> }
+        @foreach (var b in blockers) { <div class="text-danger">• @b</div> }
+        @if (canManage && !Model.IsDismissed)
+        {
+            <form method="post" asp-action="Move" class="mt-2"><input type="hidden" name="id" value="@Model.Id" /><input type="hidden" name="version" value="@Model.Version" />
+                <select name="status" class="form-select form-select-sm mb-1">@foreach (var s in (IReadOnlyList<string>)ViewBag.Statuses) { <option value="@s" selected="@(s == Model.Status)">@s</option> }</select>
+                <input name="reason" class="form-control form-control-sm mb-1" placeholder="Motivo (obrigatório para Bloqueado)" /><button class="btn btn-sm btn-outline-primary">Mover</button></form>
+            <form method="post" asp-action="Dismiss" asp-route-id="@Model.Id" class="mt-2"><input name="reason" class="form-control form-control-sm mb-1" placeholder="Justificativa da dispensa" required /><button class="btn btn-sm btn-outline-secondary">Dispensar</button></form>
+        }
+    </div></div>
+    <div class="card mb-3"><div class="card-header">Subtarefas</div><div class="card-body small">
+        @foreach (var s in subs) { <div><a asp-action="Task" asp-route-id="@s.Id">@s.Title</a> · @s.Status</div> }
+        @if (subs.Count == 0) { <span class="text-muted">Nenhuma.</span> }</div></div>
+    <div class="card mb-3"><div class="card-header d-flex justify-content-between">Acompanhamento
+        <form method="post" asp-controller="ProjectTools" asp-action="Follow"><input type="hidden" name="taskId" value="@Model.Id" /><input type="hidden" name="follow" value="@((!(bool)ViewBag.Following).ToString().ToLower())" /><button class="btn btn-sm btn-outline-secondary">@((bool)ViewBag.Following ? "Deixar de seguir" : "Seguir")</button></form></div></div>
+    @{ var fdefs = (List<CustomFieldDef>)ViewBag.FieldDefs; var fvals = (Dictionary<int, string?>)ViewBag.FieldValues; }
+    @if (fdefs.Count > 0)
+    {
+        <div class="card mb-3"><div class="card-header">Campos personalizados</div><div class="card-body small">
+            <form method="post" asp-controller="ProjectTools" asp-action="SetValues"><input type="hidden" name="id" value="@p.Id" /><input type="hidden" name="entityId" value="@Model.Id" /><input type="hidden" name="returnTo" value="task" />
+                <partial name="_FieldInputs" model="@((fdefs, fvals, canManage))" />
+                @if (canManage) { <button class="btn btn-sm btn-outline-primary">Salvar campos</button> }</form></div></div>
+    }
+    <div class="card mb-3"><div class="card-header">GitHub</div><div class="card-body small">
+        @foreach (var g in (List<GitHubLink>)ViewBag.GitHub)
+        {
+            <div class="d-flex justify-content-between"><span><span class="badge bg-dark">@g.Kind</span> <a href="@g.Url" target="_blank" rel="noopener noreferrer">@g.Repo @(g.Number.HasValue ? "#" + g.Number : g.Ref)</a> @g.State</span>
+            @if (canManage) { <form method="post" asp-controller="ProjectTools" asp-action="GitHubLinkRemove"><input type="hidden" name="taskId" value="@Model.Id" /><input type="hidden" name="linkId" value="@g.Id" /><button class="btn btn-sm btn-link text-danger p-0">remover</button></form> }</div>
+        }
+        @if (canManage)
+        {
+            <form method="post" asp-controller="ProjectTools" asp-action="GitHubLinkAdd" class="mt-2"><input type="hidden" name="taskId" value="@Model.Id" />
+                <select name="kind" class="form-select form-select-sm mb-1"><option value="pr">Pull request</option><option value="issue">Issue</option><option value="commit">Commit</option><option value="branch">Branch</option><option value="release">Release</option></select>
+                <input name="repo" class="form-control form-control-sm mb-1" placeholder="dono/repositório" required />
+                <div class="d-flex gap-1 mb-1"><input name="number" type="number" min="1" class="form-control form-control-sm" placeholder="Nº (PR/issue)" /><input name="reference" class="form-control form-control-sm" placeholder="SHA / branch / tag" /></div>
+                <button class="btn btn-sm btn-outline-primary">Vincular</button></form>
+        }</div></div>
+    <div class="card mb-3"><div class="card-header">Relações</div><div class="card-body small">
+        @foreach (var d in deps) { <div>@d.Type: <a asp-action="Task" asp-route-id="@d.Id">@d.Title</a> (@d.Status)</div> }
+        @if (canManage)
+        {
+            <form method="post" asp-action="Link" asp-route-id="@Model.Id" class="mt-2">
+                <select name="type" class="form-select form-select-sm mb-1">@foreach (var t in Enum.GetValues<WorkLinkType>()) { <option value="@t">@t</option> }</select>
+                <select name="toId" class="form-select form-select-sm mb-1">@foreach (var s in siblings) { <option value="@s.Id">@s.Title</option> }</select>
+                <button class="btn btn-sm btn-outline-primary">Relacionar</button></form>
+        }</div></div>
+    <div class="card mb-3"><div class="card-header">Horas</div><div class="card-body small">
+        <div>Estimadas: @Model.EstimatedHours h · Realizadas: @((time.Sum(t => t.Minutes) / 60m).ToString("0.##")) h</div>
+        @foreach (var t in time.Take(10)) { <div>@t.Date.ToLocalTime().ToString("dd/MM") · @(users.TryGetValue(t.UserId, out var tn) ? tn : "?") · @((t.Minutes / 60m).ToString("0.##")) h @t.Note</div> }
+        <form method="post" asp-action="LogTime" asp-route-id="@Model.Id" class="d-flex gap-1 mt-2"><input name="hours" type="number" step="0.25" min="0.25" class="form-control form-control-sm" placeholder="h" required /><input name="note" class="form-control form-control-sm" placeholder="Nota" /><button class="btn btn-sm btn-outline-primary">+</button></form>
+    </div></div>
+    @if (Perms.Has(Perm.ProjectsManage))
+    {
+        <div class="card"><div class="card-header">Converter em</div><div class="card-body small">
+            <form method="post" asp-action="Convert" asp-route-id="@Model.Id">
+                <select name="kind" class="form-select form-select-sm mb-1"><option value="bug">Bug</option><option value="melhoria">Solicitação de melhoria</option><option value="chamado">Chamado técnico</option><option value="dev">Atividade de desenvolvimento</option></select>
+                <select name="targetProjectId" class="form-select form-select-sm mb-1">@foreach (var tp in (List<WorkProject>)ViewBag.TargetProjects) { <option value="@tp.Id">@tp.Code · @tp.Name</option> }</select>
+                <input name="note" class="form-control form-control-sm mb-1" placeholder="Detalhes (opcional)" /><button class="btn btn-sm btn-outline-primary">Criar e vincular</button></form>
+        </div></div>
+    }
+</div>
+</div>

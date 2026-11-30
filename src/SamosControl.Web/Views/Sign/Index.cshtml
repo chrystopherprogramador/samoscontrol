@@ -4,13 +4,13 @@
     var c = Model.Contract!;
     var open = c.Status == ContractStatus.AguardandoAssinatura && Model.Signature == null;
 }
-@if (c.Status is ContractStatus.Rascunho or ContractStatus.Cancelado)
+@if (c.Status is ContractStatus.Rascunho or ContractStatus.Cancelado or ContractStatus.Substituido)
 {
     <div class="alert alert-warning">Este contrato não está disponível para assinatura.</div>
 }
 else
 {
-<div class="card mb-3"><div class="card-header"><strong>@c.Title</strong></div><div class="card-body"><pre class="doc">@c.RenderedText</pre></div>
+<div class="card mb-3"><div class="card-header"><strong>@c.Title</strong></div><div class="card-body"><div class="doc-md">@Html.Raw(ContractMarkdown.ToHtml(ContractService.DisplayText(c)))</div></div>
     <div class="card-footer small text-muted">Hash SHA-256 do documento: <code>@c.DocumentHash</code></div></div>
 @if (Model.Signature != null)
 {

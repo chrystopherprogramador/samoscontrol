@@ -1,0 +1,94 @@
+@model WorkProject
+@{
+    ViewData["Title"] = Model.Code + " · " + Model.Name;
+    var cards = (List<TaskCard>)ViewBag.Cards; var h = (ProjectHealth)ViewBag.Health; var users = (Dictionary<int, string>)ViewBag.Users;
+    var risks = (List<WorkRisk>)ViewBag.Risks; string view = ViewBag.View;
+    var canManage = Perms.Has(Perm.ProjectsManage);
+}
+<div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+    <div class="flex-grow-1"><div class="small text-muted">@Model.Code · @Model.Priority</div><h5 class="mb-0">@Model.Name</h5><div class="small text-muted">@Model.Objective</div></div>
+    <div class="text-end"><span class="badge @(h.Level == "Saudável" ? "bg-success" : h.Level == "Atenção" ? "bg-warning text-dark" : "bg-danger")">@h.Level</span>
+        <div class="small">@h.Progress% · @h.HoursSpent h de @h.HoursEstimated h · atrasadas @h.Overdue · bloqueadas @h.Blocked</div></div>
+</div>
+<form method="get" class="d-flex gap-2 mb-3 flex-wrap">
+    <input type="hidden" name="id" value="@Model.Id" />
+    <select name="view" class="form-select" style="max-width:140px"><option value="kanban" selected="@(view == "kanban")">Kanban</option><option value="list" selected="@(view == "list")">Lista</option></select>
+    <select name="assignee" class="form-select" style="max-width:200px"><option value="">Todos os responsáveis</option>@foreach (var u in users) { <option value="@u.Key" selected="@((string?)ViewBag.Assignee == u.Key.ToString())">@u.Value</option> }</select>
+    <select name="priority" class="form-select" style="max-width:160px"><option value="">Qualquer prioridade</option>@foreach (var p in Enum.GetValues<WorkPriority>()) { <option value="@p" selected="@((string?)ViewBag.Priority == p.ToString())">@p</option> }</select>
+    <button class="btn btn-outline-secondary">Aplicar</button>
+    <a class="btn btn-outline-secondary" asp-action="Index">Voltar</a>
+    <a class="btn btn-outline-secondary" asp-controller="ProjectTools" asp-action="Gantt" asp-route-id="@Model.Id">Cronograma</a>
+    <a class="btn btn-outline-secondary" asp-controller="ProjectTools" asp-action="Config" asp-route-id="@Model.Id">Configurar</a>
+    <a class="btn btn-outline-secondary" asp-controller="Meetings" asp-action="Index" asp-route-projectId="@Model.Id">Reuniões</a>
+    <a class="btn btn-outline-secondary" asp-controller="ProjectTools" asp-action="ExportCsv" asp-route-id="@Model.Id">CSV</a>
+    @foreach (var sv in (List<WorkSavedView>)ViewBag.SavedViews) { <a class="btn btn-sm btn-outline-primary" href="@(Url.Action("Details", new { id = Model.Id }))?@sv.Query">★ @sv.Name</a> }
+    @if (Perms.Has(Perm.ProjectsManage)) { <button class="btn btn-outline-secondary" form="moveProj">Mover para…</button><select form="moveProj" name="workspaceId" class="form-select" style="max-width:220px"><option value="">Sem workspace</option>@foreach (var w in (List<Workspace>)ViewBag.Workspaces) { <option value="@w.Id" selected="@(Model.WorkspaceId == w.Id)">@w.Name</option> }</select> }
+</form>
+<form method="post" asp-action="MoveProject" asp-route-id="@Model.Id" id="moveProj"></form>
+@if (canManage)
+{
+    <form method="post" asp-action="AddTask" class="row g-2 mb-3 card card-body flex-row mx-0">
+        <input type="hidden" name="projectId" value="@Model.Id" />
+        <div class="col-md-4"><input name="title" class="form-control" placeholder="Nova atividade…" maxlength="300" required /></div>
+        <div class="col-md-2"><select name="assigneeId" class="form-select"><option value="">Sem responsável</option>@foreach (var u in users) { <option value="@u.Key">@u.Value</option> }</select></div>
+        <div class="col-md-2"><input type="date" name="due" class="form-control" /></div>
+        <div class="col-md-2"><select name="priority" class="form-select">@foreach (var p in Enum.GetValues<WorkPriority>()) { <option value="@p" selected="@(p == WorkPriority.Media)">@p</option> }</select></div>
+        <div class="col-md-1"><input name="estimatedHours" type="number" step="0.5" min="0" class="form-control" placeholder="h" /></div>
+        <div class="col-md-1"><button class="btn btn-primary w-100">Criar</button></div>
+    </form>
+}
+@Html.AntiForgeryToken()
+@if (view == "list")
+{
+    <div class="card"><div class="table-responsive"><table class="table table-hover mb-0 align-middle"><thead><tr><th>Atividade</th><th>Status</th><th>Responsável</th><th>Prioridade</th><th>Prazo</th><th>Subtarefas</th><th>Checklist</th></tr></thead><tbody>
+    @foreach (var c in cards)
+    {
+        <tr><td><a asp-action="Task" asp-route-id="@c.Task.Id" class="text-decoration-none">@c.Task.Title</a></td><td>@c.Task.Status</td><td>@(c.Assignee ?? "-")</td><td>@c.Task.Priority</td>
+            <td class="@(c.Overdue ? "text-danger" : "")">@(c.Task.DueDate?.ToString("dd/MM/yyyy") ?? "-")</td><td>@(c.SubTotal == 0 ? "-" : $"{c.SubDone}/{c.SubTotal}")</td><td>@(c.CheckTotal == 0 ? "-" : $"{c.CheckDone}/{c.CheckTotal}")</td></tr>
+    }
+    @if (cards.Count == 0) { <tr><td colspan="7" class="text-center text-muted py-4">Nenhuma atividade.</td></tr> }
+    </tbody></table></div></div>
+}
+else
+{
+    <div class="d-flex gap-2 overflow-auto pb-2" id="kanban" data-url="@Url.Action("Move")">
+    @foreach (var st in (IReadOnlyList<string>)ViewBag.Statuses)
+    {
+        var col = cards.Where(c => c.Task.Status == st).ToList();
+        <div class="card flex-shrink-0" style="width:260px"><div class="card-header py-1 d-flex justify-content-between"><span class="fw-semibold small">@st</span><span class="badge bg-secondary">@col.Count</span></div>
+            <div class="card-body p-2 kanban-col" data-status="@st" style="min-height:120px">
+            @foreach (var c in col)
+            {
+                <div class="border rounded p-2 mb-2 kanban-card" draggable="@(canManage ? "true" : "false")" data-id="@c.Task.Id" data-version="@c.Task.Version">
+                    <a asp-action="Task" asp-route-id="@c.Task.Id" class="text-decoration-none small fw-semibold">@c.Task.Title</a>
+                    <div class="small text-muted">@(c.Assignee ?? "sem responsável") · @c.Task.Priority</div>
+                    @if (c.Task.DueDate != null) { <div class="small @(c.Overdue ? "text-danger fw-semibold" : "text-muted")">@(c.Overdue ? "Atrasada · " : "")@c.Task.DueDate.Value.ToString("dd/MM/yyyy")</div> }
+                    @if (c.Task.Status == WorkStatus.Blocked) { <div class="small text-warning">@c.Task.BlockedReason</div> }
+                    @if (c.SubTotal > 0 || c.CheckTotal > 0) { <div class="small text-muted">@(c.SubTotal > 0 ? $"sub {c.SubDone}/{c.SubTotal} " : "")@(c.CheckTotal > 0 ? $"✓ {c.CheckDone}/{c.CheckTotal}" : "")</div> }
+                </div>
+            }
+            </div></div>
+    }
+    </div>
+    <div class="small text-muted">Arraste os cartões entre colunas. Concluir exige dependências, subtarefas e checklist resolvidos; bloquear exige motivo.</div>
+}
+<div class="card mt-3"><div class="card-header">Riscos</div><div class="card-body">
+    <table class="table table-sm"><thead><tr><th>Risco</th><th>Categoria</th><th>Prob.</th><th>Impacto</th><th>Severidade</th><th>Mitigação</th><th>Situação</th></tr></thead><tbody>
+    @foreach (var r in risks)
+    {
+        <tr><td>@r.Description</td><td>@r.Category</td><td>@r.Probability</td><td>@r.Impact</td><td><span class="badge @(r.Severity >= 15 ? "bg-danger" : r.Severity >= 8 ? "bg-warning text-dark" : "bg-secondary")">@r.Severity</span></td><td>@r.Mitigation</td>
+            <td>@if (canManage) { <form method="post" asp-action="UpdateRisk" class="d-flex gap-1"><input type="hidden" name="id" value="@r.Id" /><select name="status" class="form-select form-select-sm">@foreach (var s in new[] { "Aberto", "Mitigando", "Ocorrido", "Encerrado" }) { <option value="@s" selected="@(r.Status == s)">@s</option> }</select><button class="btn btn-sm btn-outline-secondary">OK</button></form> } else { @r.Status }</td></tr>
+    }
+    @if (risks.Count == 0) { <tr><td colspan="7" class="text-muted">Nenhum risco registrado.</td></tr> }
+    </tbody></table>
+    @if (canManage)
+    {
+        <form method="post" asp-action="AddRisk" class="row g-2"><input type="hidden" name="projectId" value="@Model.Id" />
+            <div class="col-md-4"><input name="description" class="form-control" placeholder="Descrição do risco" required /></div>
+            <div class="col-md-2"><input name="category" class="form-control" placeholder="Categoria" /></div>
+            <div class="col-md-1"><input name="probability" type="number" min="1" max="5" value="3" class="form-control" /></div>
+            <div class="col-md-1"><input name="impact" type="number" min="1" max="5" value="3" class="form-control" /></div>
+            <div class="col-md-3"><input name="mitigation" class="form-control" placeholder="Plano de mitigação" /></div>
+            <div class="col-md-1"><button class="btn btn-outline-primary w-100">+</button></div></form>
+    }</div></div>
+<script src="~/js/kanban.js" asp-append-version="true"></script>

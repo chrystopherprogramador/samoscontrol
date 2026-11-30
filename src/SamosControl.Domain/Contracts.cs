@@ -8,9 +8,37 @@ public class ContractTemplate : BaseEntity
     /// <summary>Plain text. Lines starting with "# " are headings. Supports {{PLACEHOLDERS}}.</summary>
     [Required] public string Body { get; set; } = "";
     public bool IsActive { get; set; } = true;
+    /// <summary>Incremented every time Name/Body/StyleKey change; contracts record the version they were generated from.</summary>
+    public int Version { get; set; } = 1;
+    /// <summary>Visual style (see DocumentStyles); null = global default.</summary>
+    [MaxLength(40)] public string? StyleKey { get; set; }
+    /// <summary>JSON with contractual parameters specific to this template (overrides the global settings).</summary>
+    public string? ParamsJson { get; set; }
 }
 
-public enum ContractStatus { Rascunho, AguardandoAssinatura, Assinado, Cancelado }
+/// <summary>Product/service catalog used by contracts (name and default scope).</summary>
+public class ContractProduct : BaseEntity
+{
+    [Required, MaxLength(200)] public string Name { get; set; } = "";
+    [MaxLength(4000)] public string? Description { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Immutable history of a template: one row per saved version.</summary>
+public class ContractTemplateVersion
+{
+    public int Id { get; set; }
+    public int TemplateId { get; set; }
+    public int Version { get; set; }
+    [MaxLength(150)] public string Name { get; set; } = "";
+    public string Body { get; set; } = "";
+    [MaxLength(40)] public string? StyleKey { get; set; }
+    [MaxLength(200)] public string? ChangedBy { get; set; }
+    [MaxLength(300)] public string? Note { get; set; }
+    public DateTime ChangedAt { get; set; } = DateTime.UtcNow;
+}
+
+public enum ContractStatus { Rascunho, AguardandoAssinatura, Assinado, Cancelado, Substituido }
 
 public class Contract : BaseEntity
 {
@@ -19,6 +47,11 @@ public class Contract : BaseEntity
     public int? CustomerId { get; set; }
     public Customer? Customer { get; set; }
     [MaxLength(200)] public string? ServiceName { get; set; }
+    public int? ProductId { get; set; }
+    /// <summary>JSON with contractual parameters specific to this contract (highest precedence).</summary>
+    public string? ParamsJson { get; set; }
+    /// <summary>CNPJs of the establishments covered by the licence, when applicable.</summary>
+    [MaxLength(1000)] public string? LinkedCnpjs { get; set; }
     public decimal Value { get; set; }
     public DateTime? DueDate { get; set; }
 
@@ -44,6 +77,26 @@ public class Contract : BaseEntity
     public int? SellerId { get; set; }
     public decimal ImplementationCommissionPercent { get; set; }
     public decimal MonthlyCommissionPercent { get; set; }
+    /// <summary>Free text describing the services (placeholder servicos_descricao).</summary>
+    [MaxLength(4000)] public string? ServicesDescription { get; set; }
+    [MaxLength(1000)] public string? Establishments { get; set; }
+    /// <summary>Individually negotiated terms; part of the signed document.</summary>
+    [MaxLength(4000)] public string? SpecialConditions { get; set; }
+    /// <summary>Financial grace period (carência). No charge may fall on or before <see cref="GraceEnd"/>.</summary>
+    public DateTime? GraceStart { get; set; }
+    public DateTime? GraceEnd { get; set; }
+    public int? TemplateVersion { get; set; }
+    [MaxLength(40)] public string? StyleKey { get; set; }
+    /// <summary>Template markdown the draft was generated from, so a draft can be re-rendered with corrected data.</summary>
+    public string? SourceBody { get; set; }
+    /// <summary>Revision number; a material change after sending creates a new contract that replaces the previous one.</summary>
+    public int Revision { get; set; } = 1;
+    public int? PreviousContractId { get; set; }
+    public DateTime? CancelledAt { get; set; }
+    /// <summary>Deterministic JSON of the protected content (text, parties, terms, style, asset references). Frozen when sent; DocumentHash = SHA-256 of this string.</summary>
+    public string? SnapshotJson { get; set; }
+    [MaxLength(300)] public string? OriginalPdfPath { get; set; }
+    [MaxLength(64)] public string? OriginalPdfHash { get; set; }
     public ContractStatus Status { get; set; } = ContractStatus.Rascunho;
     public string RenderedText { get; set; } = "";
     [MaxLength(64)] public string? DocumentHash { get; set; }

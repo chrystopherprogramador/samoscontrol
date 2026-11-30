@@ -32,6 +32,7 @@
         <div class="form-text">Origem: @src@(f.Help != null ? " · " + f.Help : "")</div></div>
     }
     </div>
+    @if (cat.Id == "contratos") { <div class="alert alert-info mt-3 mb-0">Logomarca, marca-d'água, cores, tipografia, página e estilo padrão: <a asp-controller="DocumentIdentity" asp-action="Index">Identidade Visual</a>.</div> }
     @if (cat.Id == "ia" && ViewBag.ModelsError != null) { <div class="alert alert-warning mt-3 mb-0">Não foi possível listar modelos: @ViewBag.ModelsError</div> }
     @if (cat.Id == "efi") { <div class="alert alert-info mt-3 mb-0">Sem webhook: o status dos pagamentos é consultado automaticamente a cada 30 min (e no botão "Atualizar" da cobrança). Pix exige o certificado .p12 e a chave Pix; boleto usa apenas Client_Id/Client_Secret (ative a API Cobranças na aplicação Efí). Para usar a Efí, defina o provedor ativo em "Cobrança (provedor)".</div> }
     @if (cat.Id == "asaas") { <div class="alert alert-info mt-3 mb-0">Webhook: <code>@ViewBag.AppUrl/api/webhooks/asaas</code> — configure o mesmo token no campo authToken do webhook no Asaas.</div> }

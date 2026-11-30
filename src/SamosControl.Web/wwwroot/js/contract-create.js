@@ -14,3 +14,5 @@
   }
   tpl.addEventListener("change",apply); sel.addEventListener("change",fill); apply();
 })();
+
+(function(){var p=document.getElementById('ProductId');if(!p)return;p.addEventListener('change',function(){var o=p.options[p.selectedIndex];if(!o||!o.value)return;var n=document.getElementById('Service'),d=document.getElementById('ServicesDescription');if(n&&!n.value)n.value=o.dataset.name||'';if(d&&!d.value)d.value=o.dataset.desc||'';});})();

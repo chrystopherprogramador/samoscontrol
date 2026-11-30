@@ -1,0 +1,10 @@
+@model WorkProject
+@{
+    ViewData["Title"] = "Cronograma · " + Model.Name;
+    var users = (Dictionary<int, string>)ViewBag.Users;
+}
+<div class="mb-2 small"><a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.Id">← @Model.Code · @Model.Name</a></div>
+<h5>Cronograma</h5>
+<p class="small text-muted">Barras calculadas a partir de início/prazo/horas estimadas e das dependências. <span class="badge bg-danger">caminho crítico</span> <span class="badge bg-warning text-dark">conflito de responsável</span></p>
+<div class="card"><div class="card-body p-2 overflow-auto"><div id="gantt" data-url="@Url.Action("GanttData", new { id = Model.Id })"></div></div></div>
+<script src="~/js/gantt.js" asp-append-version="true"></script>
