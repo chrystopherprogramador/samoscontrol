@@ -25,7 +25,11 @@ public interface IEfiIntegration
     Task<EfiCharge> CreateAsync(bool pix, EfiDebtor debtor, decimal value, DateTime dueDate, string? description, CancellationToken ct = default);
     Task<EfiCharge> GetAsync(bool pix, string id, CancellationToken ct = default);
     Task<bool> CancelAsync(bool pix, string id, CancellationToken ct = default);
+    /// <summary>Boletos issued at Efí between the dates (by creation), with the payer's document and due date, for importing charges the system lost track of.</summary>
+    Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 }
+
+public record EfiListedBillet(EfiCharge Charge, decimal Total, DateTime? ExpireAt, string? Document);
 
 /// <summary>
 /// Efí Bank (https://dev.efipay.com.br). Routes confirmed in the official SDK (efipay/sdk-dotnet-apis-efi, Constants.cs):
@@ -274,6 +278,38 @@ public class EfiIntegration : IEfiIntegration
         var b = await Send(false, HttpMethod.Get, $"/charge/{Uri.EscapeDataString(id)}", null, ct);
         var data = b["data"] ?? b;
         return ParseBilletCharge(id, data);
+    }
+
+    public async Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        var ids = new List<string>();
+        for (var offset = 0; offset < 2000; offset += 100)
+        {
+            var q = $"/charges?begin_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}&limit=100&offset={offset}";
+            var n = await Send(false, HttpMethod.Get, q, null, ct);
+            var arr = (n["data"] as JsonArray) ?? (n as JsonArray);
+            if (arr is null || arr.Count == 0) break;
+            foreach (var it in arr)
+            {
+                var id = Json.Str(it?["id"]) ?? Json.Str(it?["charge_id"]);
+                if (id != null) ids.Add(id);
+            }
+            if (arr.Count < 100) break;
+        }
+        var result = new List<EfiListedBillet>();
+        foreach (var id in ids.Distinct())
+        {
+            var b = await Send(false, HttpMethod.Get, $"/charge/{Uri.EscapeDataString(id)}", null, ct);
+            var data = b["data"] ?? b;
+            if (Json.At(data, "payment.banking_billet") is null && Json.Str(Json.At(data, "payment.method")) != "banking_billet") continue;
+            var doc = Json.Str(Json.At(data, "customer.cpf")) ?? Json.Str(Json.At(data, "customer.juridical_person.cnpj")) ?? Json.Str(Json.At(data, "customer.cnpj"));
+            var exp = Json.Str(Json.At(data, "payment.banking_billet.expire_at")) ?? Json.Str(data?["expire_at"]);
+            var total = decimal.TryParse(Json.Str(data?["total"]), NumberStyles.Any, CultureInfo.InvariantCulture, out var t) ? t / 100m : 0m;
+            result.Add(new EfiListedBillet(ParseBilletCharge(id, data), total,
+                DateTime.TryParse(exp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.Date : null,
+                doc == null ? null : new string(doc.Where(char.IsDigit).ToArray())));
+        }
+        return result;
     }
 
     public async Task<bool> CancelAsync(bool pix, string id, CancellationToken ct = default)

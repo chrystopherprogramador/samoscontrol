@@ -267,11 +267,31 @@ public class CustomersController : AppController
     public CustomersController(AppDbContext db, AuditService audit, LeadService leads, BillingService billing, ContractBillingService cb) { _db = db; _audit = audit; _leads = leads; _billing = billing; _cb = cb; }
 
     [HttpPost, RequirePermission(Perm.BillingCreate)]
+    public async Task<IActionResult> ImportEfi(int id, CancellationToken ct)
+    {
+        try
+        {
+            var (imported, left) = await _billing.ImportEfiAsync(id, ct);
+            Flash($"{imported} boleto(s) da Efí importado(s)." + (left > 0 ? $" {left} boleto(s) do cliente na Efí não correspondem a nenhuma parcela em falta (duplicados ou de outro valor)." : ""));
+        }
+        catch (NotConfiguredException ex) { FlashWarn(ex.Message + " Veja Configurações."); }
+        catch (IntegrationException ex) { FlashFail("Falha ao consultar a Efí: " + ex.Message); }
+        catch (ArgumentException ex) { FlashFail(ex.Message); }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost, RequirePermission(Perm.BillingCreate)]
     public async Task<IActionResult> DueDay(int id, int? day, DateTime? extendTo, CancellationToken ct)
     {
         try
         {
             var (moved, skipped) = await _billing.ChangeDueDayAsync(id, day, extendTo, ct);
+            var imported = 0;
+            if (_billing.ActiveProvider == BillingService.ProviderEfi)
+            {
+                // Reuse boletos that already exist at Efí for the missing installments instead of issuing duplicates.
+                try { imported = (await _billing.ImportEfiAsync(id, ct)).Imported; } catch (Exception ex) when (ex is IntegrationException or ArgumentException) { }
+            }
             // Generate right away the charges the new day brings into the next 12 months instead of waiting for the daily job.
             var created = 0; var failed = 0; var notes = new List<string>();
             var ks = await _db.Contracts.AsNoTracking().Where(k => k.CustomerId == id).Select(k => new { k.Id, k.Title, k.Status, k.BillingClosed, k.Kind, k.MonthlyValue, k.MonthlyStart }).ToListAsync(ct);
@@ -287,7 +307,7 @@ public class CustomersController : AppController
             }
             var cur = await _db.Customers.Where(c => c.Id == id).Select(c => c.BillingDay).FirstOrDefaultAsync(ct);
             var msg = (cur.HasValue ? $"Vencimento alterado para o dia {cur}. " : "Voltou ao vencimento do contrato. ") + $"{moved} cobrança(s) remarcada(s)"
-                + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)" : "") + $"; {created} nova(s) gerada(s)."
+                + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)" : "") + (imported > 0 ? $"; {imported} boleto(s) da Efí importado(s)" : "") + $"; {created} nova(s) gerada(s)."
                 + (failed > 0 ? $" {failed} falharam no provedor de cobrança." : "")
                 + (notes.Count > 0 ? " Atenção: " + string.Join("; ", notes) + "." : "");
             if (failed > 0 || (created == 0 && notes.Count > 0)) FlashWarn(msg); else Flash(msg);

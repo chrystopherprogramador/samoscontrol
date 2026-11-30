@@ -117,6 +117,48 @@ public class BillingService
         return charge;
     }
 
+    /// <summary>
+    /// Brings boletos that exist at Efí but not in the system (e.g. created while a response could not be saved) back as charges,
+    /// attaching each to the contract installment still missing (same amount, earliest due date first).
+    /// </summary>
+    public async Task<(int Imported, int Left)> ImportEfiAsync(int customerId, CancellationToken ct = default)
+    {
+        var customer = await _db.Customers.FindAsync(new object[] { customerId }, ct) ?? throw new KeyNotFoundException("Cliente não encontrado.");
+        var doc = new string((customer.Document ?? "").Where(char.IsDigit).ToArray());
+        if (doc.Length is not (11 or 14)) throw new ArgumentException("O cliente precisa de CPF/CNPJ válido para localizar os boletos na Efí.");
+        var today = AppTime.Now.Date;
+        var listed = await _efi.ListBilletsAsync(today.AddDays(-90), today.AddDays(1), ct);
+        var known = (await _db.Charges.Where(x => x.Provider == ProviderEfi && x.AsaasId != null).Select(x => x.AsaasId!).ToListAsync(ct)).ToHashSet();
+        var pool = listed.Where(l => l.Document == doc && l.ExpireAt.HasValue && !known.Contains(l.Charge.Id) && MapStatus(l.Charge.Status) != ChargeStatus.Cancelado)
+            .OrderBy(l => l.ExpireAt).ToList();
+        var imported = 0;
+        foreach (var c in await _db.Contracts.Where(k => k.CustomerId == customerId && k.Status == ContractStatus.Assinado).ToListAsync(ct))
+        {
+            var have = (await _db.Charges.Where(x => x.ContractId == c.Id && x.Kind != "AVULSA").Select(x => new { x.Kind, x.Sequence }).ToListAsync(ct)).Select(x => (x.Kind, x.Sequence)).ToHashSet();
+            foreach (var item in BillingPlan.Build(c, today.AddYears(3), customer.BillingDay).Where(i => !have.Contains((i.Kind, i.Sequence))))
+            {
+                var m = pool.FirstOrDefault(l => l.Total == item.Amount);
+                if (m == null) continue;
+                pool.Remove(m);
+                var ch = m.Charge;
+                _db.Charges.Add(new Charge
+                {
+                    CustomerId = customerId, ContractId = c.Id, ServiceName = c.ServiceName, Amount = item.Amount, DueDate = DateTime.SpecifyKind(m.ExpireAt!.Value.Date, DateTimeKind.Utc),
+                    BillingType = c.BillingType, Description = item.Description, CreatedByUserId = _user.UserId, Kind = item.Kind, Sequence = item.Sequence, Provider = ProviderEfi,
+                    AsaasId = ch.Id, InvoiceUrl = ch.Url, Status = MapStatus(ch.Status), EfiBillet = true, PixPayload = ch.PixPayload, PixQrCodeBase64 = ch.PixQrCodeBase64,
+                    BoletoBarCode = ch.BarCode, BoletoPdfUrl = ch.PdfUrl
+                });
+                imported++;
+            }
+        }
+        if (imported > 0)
+        {
+            await _db.SaveChangesAsync(ct);
+            await _audit.LogAsync("billing", "import_efi", "Customer", customerId, newData: $"imported={imported}");
+        }
+        return (imported, pool.Count);
+    }
+
     /// <summary>Creates the payment at the active gateway and fills the charge's gateway fields.</summary>
     private async Task IssueAtGatewayAsync(Customer customer, Charge charge, CancellationToken ct)
     {

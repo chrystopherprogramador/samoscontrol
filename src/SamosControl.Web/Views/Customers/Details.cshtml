@@ -23,7 +23,8 @@
             <div class="col-7"><button class="btn btn-sm btn-outline-warning w-100">Alterar vencimento</button></div>
             <div class="col-12"><label class="form-label small mb-0">Prorrogar a cobrança em aberto/vencida para (opcional)</label>
                 <input type="date" name="extendTo" class="form-control form-control-sm" /></div>
-            <div class="col-12 form-text">Vale desta cobrança em diante, sem alterar o contrato. Com a data de prorrogação e sem dia, o dia dela passa a ser o vencimento. Tudo vazio = volta ao do contrato.</div></form></div>
+            <div class="col-12 form-text">Vale desta cobrança em diante, sem alterar o contrato. Com a data de prorrogação e sem dia, o dia dela passa a ser o vencimento. Tudo vazio = volta ao do contrato.</div></form>
+            <form method="post" asp-action="ImportEfi" asp-route-id="@Model.Id" class="mt-2"><button class="btn btn-sm btn-outline-primary w-100" title="Traz para o sistema os boletos deste cliente que já existem na Efí e não estão aqui">Importar boletos da Efí</button></form></div>
     }
     <div class="card-footer d-flex gap-2 flex-wrap">
         @if (Perms.Has(Perm.CrmEdit)) { <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@Model.Id">Editar</a> }

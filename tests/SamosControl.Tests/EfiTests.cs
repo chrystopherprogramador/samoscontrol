@@ -146,6 +146,8 @@ public class EfiTests
         public Task<EfiCharge> GetAsync(bool pix, string id, CancellationToken ct = default)
             => Task.FromResult(new EfiCharge(id, Status, null, null, null, Status == "RECEIVED" ? 100m : null, Status == "RECEIVED" ? DateTime.UtcNow : null));
         public Task<bool> CancelAsync(bool pix, string id, CancellationToken ct = default) => Task.FromResult(true);
+        public List<EfiListedBillet> Listed { get; } = new();
+        public Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default) => Task.FromResult(Listed);
         public List<(string Id, decimal Value, string Key)> Sent { get; } = new();
         public string TransferStatus { get; set; } = "EM_PROCESSAMENTO";
         public Task<EfiPixTransfer> SendPixAsync(string idEnvio, decimal value, string toKey, string? info, CancellationToken ct = default)
@@ -161,6 +163,28 @@ public class EfiTests
     {
         var c = new Customer { Name = "ACME", Document = "52998224725" };
         db.Customers.Add(c); await db.SaveChangesAsync(); return c.Id;
+    }
+
+    [Fact]
+    public async Task ImportEfi_AttachesExistingBilletsToMissingInstallments()
+    {
+        var efi = new FakeEfi(); using var h = Host(efi, "efi"); using var sc = h.Scope();
+        var db = sc.ServiceProvider.GetRequiredService<AppDbContext>();
+        var cust = await CustomerAsync(db);
+        var start = AppTime.Now.Date.AddDays(5);
+        var k = new Contract { Title = "t", CustomerId = cust, Status = ContractStatus.Assinado, MonthlyValue = 50m, MonthlyStart = start, MonthlyMonths = 2 };
+        db.Contracts.Add(k); await db.SaveChangesAsync();
+        EfiListedBillet L(string id, DateTime due, string doc = "52998224725") => new(new EfiCharge(id, "PENDING", "http://l/" + id, null, null, null, null, "bar" + id, "http://p/" + id), 50m, due, doc);
+        efi.Listed.AddRange(new[] { L("11", start.AddMonths(1)), L("10", start), L("99", start, "11111111111") });
+
+        var (imported, left) = await sc.ServiceProvider.GetRequiredService<BillingService>().ImportEfiAsync(cust);
+
+        Assert.Equal((2, 0), (imported, left));
+        var cs = await db.Charges.AsNoTracking().OrderBy(c => c.Sequence).ToListAsync();
+        Assert.Equal(new[] { "10", "11" }, cs.Select(c => c.AsaasId).ToArray());
+        Assert.All(cs, c => Assert.Equal("EFI", c.Provider));
+        Assert.Equal(start, cs[0].DueDate.Date);
+        Assert.Equal((0, 0), await sc.ServiceProvider.GetRequiredService<BillingService>().ImportEfiAsync(cust));
     }
 
     [Fact]
