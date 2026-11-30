@@ -217,12 +217,19 @@ public class EfiIntegration : IEfiIntegration
         var message = _s.Get(SettingKeys.EfiBoletoMessage);
         if (!string.IsNullOrWhiteSpace(message)) billet["message"] = message.Trim().Truncate(400);
 
-        var body = new
+        object Body(string name) => new
         {
-            items = new[] { new { name = (description ?? "Cobrança").Truncate(255), value = (int)Math.Round(value * 100m, MidpointRounding.AwayFromZero), amount = 1 } },
+            items = new[] { new { name = name.Truncate(255), value = (int)Math.Round(value * 100m, MidpointRounding.AwayFromZero), amount = 1 } },
             payment = new { banking_billet = billet }
         };
-        var n = await Send(false, HttpMethod.Post, "/charge/one-step", body, ct);
+        var baseName = description ?? "Cobrança";
+        JsonNode n;
+        try { n = await Send(false, HttpMethod.Post, "/charge/one-step", Body(baseName), ct); }
+        catch (IntegrationException ex) when (ex.Message.Contains("idênticas", StringComparison.OrdinalIgnoreCase))
+        {
+            // Efí blocks a 4th identical charge (same payer, value, due date, item); orphans from earlier failed attempts count too.
+            n = await Send(false, HttpMethod.Post, "/charge/one-step", Body(baseName.Truncate(240) + " #" + Guid.NewGuid().ToString("N")[..6]), ct);
+        }
         var data = n["data"] ?? n;
         var id = Json.Str(data["charge_id"]) ?? throw new IntegrationException("Efí não retornou o id da cobrança.");
         return ParseBilletCharge(id, data);
