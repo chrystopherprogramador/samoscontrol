@@ -263,7 +263,8 @@ public class CustomersController : AppController
     private readonly AuditService _audit;
     private readonly LeadService _leads;
     private readonly BillingService _billing;
-    public CustomersController(AppDbContext db, AuditService audit, LeadService leads, BillingService billing) { _db = db; _audit = audit; _leads = leads; _billing = billing; }
+    private readonly ContractBillingService _cb;
+    public CustomersController(AppDbContext db, AuditService audit, LeadService leads, BillingService billing, ContractBillingService cb) { _db = db; _audit = audit; _leads = leads; _billing = billing; _cb = cb; }
 
     [HttpPost, RequirePermission(Perm.BillingCreate)]
     public async Task<IActionResult> DueDay(int id, int? day, DateTime? extendTo, CancellationToken ct)
@@ -271,9 +272,13 @@ public class CustomersController : AppController
         try
         {
             var (moved, skipped) = await _billing.ChangeDueDayAsync(id, day, extendTo, ct);
+            // Generate right away the charges the new day brings into the 45-day window instead of waiting for the daily job.
+            var created = 0;
+            foreach (var kid in await _db.Contracts.Where(k => k.CustomerId == id && k.Status == ContractStatus.Assinado && !k.BillingClosed).Select(k => k.Id).ToListAsync(ct))
+                created += (await _cb.GenerateAsync(kid, ct)).Created;
             var cur = await _db.Customers.Where(c => c.Id == id).Select(c => c.BillingDay).FirstOrDefaultAsync(ct);
-            Flash(cur.HasValue ? $"Vencimento alterado para o dia {cur}. {moved} cobrança(s) remarcada(s)" + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)." : ".")
-                               : $"Voltou ao vencimento do contrato. {moved} cobrança(s) remarcada(s).");
+            Flash((cur.HasValue ? $"Vencimento alterado para o dia {cur}. " : "Voltou ao vencimento do contrato. ") + $"{moved} cobrança(s) remarcada(s)"
+                + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)" : "") + (created > 0 ? $"; {created} nova(s) gerada(s)." : "."));
         }
         catch (ArgumentException ex) { Flash(ex.Message); }
         return RedirectToAction(nameof(Details), new { id });

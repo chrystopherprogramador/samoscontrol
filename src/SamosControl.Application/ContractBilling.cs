@@ -115,11 +115,18 @@ public class ContractBillingService
             .Select(x => (x.Kind, x.Sequence)).ToHashSet();
 
         int created = 0, failed = 0; string? lastError = null;
+        var lastMonthly = await _db.Charges.Where(x => x.ContractId == contractId && x.Kind == BillingPlan.Monthly && x.Status != ChargeStatus.Cancelado).Select(x => (DateTime?)x.DueDate).MaxAsync(ct);
         foreach (var item in wanted.Where(w => !existing.Contains((w.Kind, w.Sequence))))
         {
             try
             {
                 var due = item.Due < today ? today : item.Due;
+                // With a customer due-day override, a new monthly charge never lands on/before the previous one (they may have been shifted).
+                if (dueDay.HasValue && item.Kind == BillingPlan.Monthly)
+                {
+                    while (lastMonthly.HasValue && due <= lastMonthly.Value.Date) due = BillingPlan.ApplyDay(new DateTime(due.Year, due.Month, 1).AddMonths(1), dueDay.Value);
+                    lastMonthly = due;
+                }
                 await _billing.CreateChargeAsync(c.CustomerId.Value, c.Id, c.ServiceName, item.Amount, due, c.BillingType, item.Description, ct, item.Kind, item.Sequence);
                 created++;
             }

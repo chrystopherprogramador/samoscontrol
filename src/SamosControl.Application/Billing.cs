@@ -169,16 +169,24 @@ public class BillingService
         var contracts = await signed.ToDictionaryAsync(k => k.Id, ct);
         var first = extendTo.HasValue ? open.FirstOrDefault() : null;
         int moved = 0, skipped = 0;
+        var floor = extendTo?.Date ?? today.Date.AddDays(-1); // each charge must land after the previous one of its contract, never in the past
+        var lastBy = new Dictionary<int, DateTime>();
         foreach (var ch in open)
         {
+            var cid = ch.ContractId ?? 0; var last = lastBy.GetValueOrDefault(cid, floor);
             DateTime target;
             if (ch == first) target = extendTo!.Value.Date;
             else
             {
                 if (ch.Status != ChargeStatus.Pendente || ch.DueDate < today) continue;
-                target = day.HasValue ? BillingPlan.ApplyDay(ch.DueDate, day.Value) : BillingPlan.MonthlyDue(contracts[ch.ContractId!.Value], ch.Sequence);
-                if (extendTo.HasValue && target <= extendTo.Value.Date) continue;
+                if (day.HasValue)
+                {
+                    target = BillingPlan.ApplyDay(ch.DueDate, day.Value);
+                    while (target <= last) target = BillingPlan.ApplyDay(new DateTime(target.Year, target.Month, 1).AddMonths(1), day.Value);
+                }
+                else target = BillingPlan.MonthlyDue(contracts[ch.ContractId!.Value], ch.Sequence);
             }
+            lastBy[cid] = target;
             if (target == ch.DueDate.Date) continue;
             if (target < today.Date) { skipped++; continue; }
             try
