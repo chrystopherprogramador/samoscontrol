@@ -148,7 +148,8 @@ public class ImplementationService
             var byProduct = await q.Where(t => t.ProductId == c.ProductId).OrderBy(t => t.Name).FirstOrDefaultAsync();
             if (byProduct != null) return byProduct;
         }
-        return null;
+        var generic = await q.Where(t => t.ProductId == null).OrderBy(t => t.Name).ToListAsync();
+        return generic.Count == 1 ? generic[0] : null;
     }
 
     public async Task SetStatusAsync(int implId, ImplementationStatus status, int? userId)

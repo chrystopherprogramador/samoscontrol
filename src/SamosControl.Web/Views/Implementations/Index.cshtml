@@ -32,7 +32,9 @@
     @foreach (var c in cands)
     {
         <tr><td>@c.Title</td><td class="small">@(c.SignedAt?.ToLocalTime().ToString("dd/MM/yyyy"))</td>
-            <td class="text-end"><form method="post" asp-action="Create"><input type="hidden" name="contractId" value="@c.Id" /><button class="btn btn-sm btn-primary">Criar implantação</button></form></td></tr>
+            <td class="text-end"><form method="post" asp-action="Create" class="d-inline-flex gap-1 justify-content-end"><input type="hidden" name="contractId" value="@c.Id" />
+                <select name="templateId" class="form-select form-select-sm" style="width:auto;max-width:240px"><option value="">Template automático</option>@foreach (var tp in (List<ImplementationTemplate>)ViewBag.Templates) { <option value="@tp.Id">@tp.Name (v@tp.Version)</option> }</select>
+                <button class="btn btn-sm btn-primary">Criar implantação</button></form></td></tr>
     }
     </tbody></table></div></div>
 }

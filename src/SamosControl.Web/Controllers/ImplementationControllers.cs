@@ -61,6 +61,7 @@ public class ImplementationsController : AppController
             AvgDays = finished.Count == 0 ? (double?)null : Math.Round(finished.Average(i => (i.ActualEnd!.Value - (i.ActualStart ?? i.CreatedAt)).TotalDays), 1)
         };
         ViewBag.Projects = projects; ViewBag.Customers = customers; ViewBag.Progress = progress; ViewBag.Status = status;
+        ViewBag.Templates = await _db.ImplementationTemplates.Where(t => t.IsActive).OrderBy(t => t.Name).ToListAsync();
         ViewBag.Candidates = await _db.Contracts.Where(c => c.Kind == "SERVICO" && c.Status == ContractStatus.Assinado && !_db.Implementations.Any(i => i.ContractId == c.Id))
             .OrderByDescending(c => c.SignedAt).Take(50).ToListAsync();
         return View(list);
