@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SamosControl.Application;
 using SamosControl.Domain;
@@ -272,10 +272,10 @@ public class CustomersController : AppController
         try
         {
             var (moved, skipped) = await _billing.ChangeDueDayAsync(id, day, extendTo, ct);
-            // Generate right away the charges the new day brings into the 45-day window instead of waiting for the daily job.
+            // Generate right away the charges the new day brings into the next 12 months instead of waiting for the daily job.
             var created = 0;
             foreach (var kid in await _db.Contracts.Where(k => k.CustomerId == id && k.Status == ContractStatus.Assinado && !k.BillingClosed).Select(k => k.Id).ToListAsync(ct))
-                created += (await _cb.GenerateAsync(kid, ct)).Created;
+                created += (await _cb.GenerateAsync(kid, ct, 12)).Created;
             var cur = await _db.Customers.Where(c => c.Id == id).Select(c => c.BillingDay).FirstOrDefaultAsync(ct);
             Flash((cur.HasValue ? $"Vencimento alterado para o dia {cur}. " : "Voltou ao vencimento do contrato. ") + $"{moved} cobrança(s) remarcada(s)"
                 + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)" : "") + (created > 0 ? $"; {created} nova(s) gerada(s)." : "."));

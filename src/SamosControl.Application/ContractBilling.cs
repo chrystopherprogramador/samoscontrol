@@ -83,18 +83,18 @@ public class ContractBillingService
     public ContractBillingService(AppDbContext db, BillingService billing, AuditService audit, NotificationService notify)
     { _db = db; _billing = billing; _audit = audit; _notify = notify; }
 
-    public async Task<ContractBillingResult> GenerateAsync(int contractId, CancellationToken ct = default)
+    public async Task<ContractBillingResult> GenerateAsync(int contractId, CancellationToken ct = default, int monthsAhead = 0)
     {
         // One generation at a time per contract (scheduler + signature can race); the DB unique index is the last line of defence.
         var gate = Gates.GetOrAdd(contractId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
-        try { return await GenerateCoreAsync(contractId, ct); }
+        try { return await GenerateCoreAsync(contractId, monthsAhead, ct); }
         finally { gate.Release(); }
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SemaphoreSlim> Gates = new();
 
-    private async Task<ContractBillingResult> GenerateCoreAsync(int contractId, CancellationToken ct)
+    private async Task<ContractBillingResult> GenerateCoreAsync(int contractId, int monthsAhead, CancellationToken ct)
     {
         var c = await _db.Contracts.FirstOrDefaultAsync(x => x.Id == contractId, ct) ?? throw new KeyNotFoundException();
         if (c.Status != ContractStatus.Assinado || c.BillingClosed || c.CustomerId is null) return new(0, 0, c.BillingClosed);
@@ -107,7 +107,7 @@ public class ContractBillingService
         }
 
         var today = AppTime.Now.Date;
-        var horizon = today.AddDays(HorizonDays);
+        var horizon = monthsAhead > 0 ? today.AddMonths(monthsAhead) : today.AddDays(HorizonDays); // monthsAhead: on-demand generation further ahead than the daily window
         var dueDay = await _db.Customers.Where(x => x.Id == c.CustomerId).Select(x => x.BillingDay).FirstOrDefaultAsync(ct);
         var wanted = BillingPlan.Build(c, horizon, dueDay);
         // Implementation installments are always created in full (future-dated); monthly ones only inside the horizon.
