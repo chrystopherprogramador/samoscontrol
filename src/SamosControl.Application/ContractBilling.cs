@@ -24,10 +24,17 @@ public static class BillingPlan
         return Enumerable.Range(0, parts).Select(i => (baseCents + (i < rest ? 1 : 0)) / 100m).ToArray();
     }
 
-    public static DateTime MonthlyDue(Contract c, int seq) => c.MonthlyStart!.Value.Date.AddMonths(seq - 1);
+    public static DateTime MonthlyDue(Contract c, int seq, int? dueDay = null)
+    {
+        var d = c.MonthlyStart!.Value.Date.AddMonths(seq - 1);
+        return dueDay is >= 1 ? ApplyDay(d, dueDay.Value) : d;
+    }
 
-    /// <summary>Full plan. Monthly items are limited to the term (or to <paramref name="indefiniteHorizon"/> items when the term is indefinite).</summary>
-    public static List<PlanItem> Build(Contract c, DateTime? monthlyUntil = null)
+    /// <summary>Same month, requested day (clamped to the month length).</summary>
+    public static DateTime ApplyDay(DateTime d, int day) => new(d.Year, d.Month, Math.Min(day, DateTime.DaysInMonth(d.Year, d.Month)));
+
+    /// <summary>Full plan. Monthly items are limited to the term (or to <paramref name="indefiniteHorizon"/> items when the term is indefinite). <paramref name="dueDay"/> is the customer's due-day override.</summary>
+    public static List<PlanItem> Build(Contract c, DateTime? monthlyUntil = null, int? dueDay = null)
     {
         var items = new List<PlanItem>();
         var net = NetImplementation(c);
@@ -47,7 +54,7 @@ public static class BillingPlan
             var total = c.MonthlyMonths ?? int.MaxValue;
             for (var s = 1; s <= total; s++)
             {
-                var due = MonthlyDue(c, s);
+                var due = MonthlyDue(c, s, dueDay);
                 if (monthlyUntil.HasValue && due > monthlyUntil.Value.Date) break;
                 if (!c.MonthlyMonths.HasValue && monthlyUntil is null) break; // indefinite needs a horizon
                 if (InGrace(c, due)) continue;
@@ -101,7 +108,8 @@ public class ContractBillingService
 
         var today = AppTime.Now.Date;
         var horizon = today.AddDays(HorizonDays);
-        var wanted = BillingPlan.Build(c, horizon);
+        var dueDay = await _db.Customers.Where(x => x.Id == c.CustomerId).Select(x => x.BillingDay).FirstOrDefaultAsync(ct);
+        var wanted = BillingPlan.Build(c, horizon, dueDay);
         // Implementation installments are always created in full (future-dated); monthly ones only inside the horizon.
         var existing = (await _db.Charges.Where(x => x.ContractId == contractId && x.Kind != "AVULSA").Select(x => new { x.Kind, x.Sequence }).ToListAsync(ct))
             .Select(x => (x.Kind, x.Sequence)).ToHashSet();
@@ -135,7 +143,7 @@ public class ContractBillingService
         var closed = false;
         if (failed == 0 && (c.MonthlyValue <= 0 || c.MonthlyMonths.HasValue))
         {
-            var full = BillingPlan.Build(c, DateTime.MaxValue.Date);
+            var full = BillingPlan.Build(c, DateTime.MaxValue.Date, dueDay);
             var have = (await _db.Charges.Where(x => x.ContractId == contractId && x.Kind != "AVULSA").Select(x => new { x.Kind, x.Sequence }).ToListAsync(ct)).Select(x => (x.Kind, x.Sequence)).ToHashSet();
             closed = full.All(f => have.Contains((f.Kind, f.Sequence)));
         }
@@ -159,6 +167,15 @@ public class ContractBillingService
         var total = 0;
         foreach (var id in ids) total += (await GenerateAsync(id, ct)).Created;
         return total;
+    }
+
+    /// <summary>Stops and queues the removal of every charge of a contract (no save). Nothing is touched when any charge must be kept (paid/refunded/commissioned).</summary>
+    public async Task QueueDeleteChargesAsync(int contractId, CancellationToken ct = default)
+    {
+        var charges = await _db.Charges.Where(x => x.ContractId == contractId).ToListAsync(ct);
+        if (charges.Any(x => x.Status is ChargeStatus.Pago or ChargeStatus.Estornado) || await _db.Commissions.AnyAsync(x => x.ContractId == contractId, ct))
+            throw new InvalidOperationException("Este contrato possui cobranças pagas ou comissões geradas e não pode ser excluído. Cancele-o ou encerre a recorrência.");
+        foreach (var ch in charges) await _billing.DeleteChargeCoreAsync(ch, ct);
     }
 
     /// <summary>Stops recurring billing and cancels charges not yet due. Paid/past-due charges are kept.</summary>

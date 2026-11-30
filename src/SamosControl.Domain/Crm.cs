@@ -84,6 +84,8 @@ public class Customer : BaseEntity
     public int? LeadId { get; set; }
     /// <summary>Seller whose carteira this client belongs to.</summary>
     public int? SellerId { get; set; }
+    /// <summary>Day of month (1-28) that overrides the contract's monthly due day for every open and future charge; null = follow the contract.</summary>
+    public int? BillingDay { get; set; }
     [MaxLength(60)] public string? AsaasCustomerId { get; set; }
     public List<Contact> Contacts { get; set; } = new();
 }

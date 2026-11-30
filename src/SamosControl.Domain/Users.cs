@@ -41,6 +41,7 @@ public static class Perm
     public const string ContractsSign = "contracts.sign";
     public const string ContractsTemplates = "contracts.templates";
     public const string ContractsChangeSeller = "contracts.change_seller";
+    public const string ContractsDelete = "contracts.delete";
     public const string BillingView = "billing.view";
     public const string BillingCreate = "billing.create";
     public const string BillingCancel = "billing.cancel";
@@ -72,7 +73,7 @@ public static class Perm
 
     public static readonly string[] All =
     {
-        DashboardView, CrmView, CrmEdit, CrmDelete, ContractsView, ContractsCreate, ContractsSign, ContractsTemplates, ContractsChangeSeller,
+        DashboardView, CrmView, CrmEdit, CrmDelete, ContractsView, ContractsCreate, ContractsSign, ContractsTemplates, ContractsChangeSeller, ContractsDelete,
         BillingView, BillingCreate, BillingCancel, WhatsAppView, WhatsAppSend, WhatsAppAll, WhatsAppManage, AiUse, AiHistory,
         AutomationView, AutomationManage, MonitoringView, MonitoringManage,
         UsersManage, RolesManage, AuditView, SettingsManage,         SellersView, SellersManage, CommissionsPay, VoiceView, VoiceCall, VoiceManage,

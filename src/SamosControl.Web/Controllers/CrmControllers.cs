@@ -262,7 +262,22 @@ public class CustomersController : AppController
     private readonly AppDbContext _db;
     private readonly AuditService _audit;
     private readonly LeadService _leads;
-    public CustomersController(AppDbContext db, AuditService audit, LeadService leads) { _db = db; _audit = audit; _leads = leads; }
+    private readonly BillingService _billing;
+    public CustomersController(AppDbContext db, AuditService audit, LeadService leads, BillingService billing) { _db = db; _audit = audit; _leads = leads; _billing = billing; }
+
+    [HttpPost, RequirePermission(Perm.BillingCreate)]
+    public async Task<IActionResult> DueDay(int id, int? day, DateTime? extendTo, CancellationToken ct)
+    {
+        try
+        {
+            var (moved, skipped) = await _billing.ChangeDueDayAsync(id, day, extendTo, ct);
+            var cur = await _db.Customers.Where(c => c.Id == id).Select(c => c.BillingDay).FirstOrDefaultAsync(ct);
+            Flash(cur.HasValue ? $"Vencimento alterado para o dia {cur}. {moved} cobrança(s) remarcada(s)" + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)." : ".")
+                               : $"Voltou ao vencimento do contrato. {moved} cobrança(s) remarcada(s).");
+        }
+        catch (ArgumentException ex) { Flash(ex.Message); }
+        return RedirectToAction(nameof(Details), new { id });
+    }
 
     public async Task<IActionResult> Index(string? q)
     {

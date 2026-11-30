@@ -216,6 +216,14 @@ public class ContractsController : AppController
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    [HttpPost, RequirePermission(Perm.ContractsDelete)]
+    public async Task<IActionResult> Delete(int id)
+    {
+        try { await _svc.DeleteAsync(id); Flash("Contrato excluído."); return RedirectToAction(nameof(Index)); }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or IntegrationException) { FlashFail(ex.Message); }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     [HttpPost, RequirePermission(Perm.ContractsCreate)]
     public async Task<IActionResult> SendLink(int id, int partyId)
     {
@@ -467,6 +475,15 @@ public class ChargesController : AppController
         try { await _billing.CancelAsync(id); Flash("Cobrança cancelada."); }
         catch (NotConfiguredException ex) { FlashWarn(ex.Message); }
         catch (Exception ex) when (ex is IntegrationException or InvalidOperationException) { FlashFail("Não foi possível cancelar: " + ex.Message); }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost, RequirePermission(Perm.BillingCancel)]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        try { await _billing.DeleteChargeAsync(id, ct); Flash("Cobrança excluída."); return RedirectToAction(nameof(Index)); }
+        catch (NotConfiguredException ex) { FlashWarn(ex.Message); }
+        catch (Exception ex) when (ex is IntegrationException or InvalidOperationException or KeyNotFoundException) { FlashFail("Não foi possível excluir: " + ex.Message); }
         return RedirectToAction(nameof(Details), new { id });
     }
 

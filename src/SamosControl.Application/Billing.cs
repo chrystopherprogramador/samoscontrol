@@ -110,6 +110,17 @@ public class BillingService
             CustomerId = customerId, ContractId = contractId, ServiceName = serviceName, Amount = amount, DueDate = DateTime.SpecifyKind(dueDate.Date, DateTimeKind.Utc),
             BillingType = type, Description = desc, CreatedByUserId = _user.UserId,             Kind = kind, Sequence = sequence, Provider = provider, ExternalRef = externalRef
         };
+        await IssueAtGatewayAsync(customer, charge, ct);
+        _db.Charges.Add(charge);
+        await _db.SaveChangesAsync(ct);
+        await _audit.LogAsync("billing", "create_charge", "Charge", charge.Id, newData: $"customer={customerId}; amount={amount}; provider={provider}; external={charge.AsaasId}");
+        return charge;
+    }
+
+    /// <summary>Creates the payment at the active gateway and fills the charge's gateway fields.</summary>
+    private async Task IssueAtGatewayAsync(Customer customer, Charge charge, CancellationToken ct)
+    {
+        var provider = charge.Provider; var amount = charge.Amount; var type = charge.BillingType; var desc = charge.Description; var dueDate = charge.DueDate;
         if (provider == ProviderEfi)
         {
             // Efí's boleto route already embeds a Pix copy-paste/QR for the same charge, so every Efí charge offers
@@ -129,10 +140,97 @@ public class BillingService
                 catch (IntegrationException) { /* the charge exists; QR code can be refreshed later */ }
             }
         }
-        _db.Charges.Add(charge);
+    }
+
+    /// <summary>
+    /// Sets the customer's due day: open monthly charges due today or later are re-issued on the new day (same month), and charges generated
+    /// from now on follow it. The signed contract is untouched. Pass null to go back to the contract's day.
+    /// <paramref name="extendTo"/> additionally extends the oldest open charge (even an overdue one) to that exact date; the later charges then
+    /// follow the day, except those that would land on or before it. Without a day, the day of <paramref name="extendTo"/> is used.
+    /// </summary>
+    public async Task<(int Moved, int Skipped)> ChangeDueDayAsync(int customerId, int? day, DateTime? extendTo = null, CancellationToken ct = default)
+    {
+        var today = DateTime.SpecifyKind(AppTime.Now.Date, DateTimeKind.Utc);
+        if (extendTo.HasValue)
+        {
+            if (extendTo.Value.Date < today.Date) throw new ArgumentException("A nova data da cobrança não pode estar no passado.");
+            day ??= extendTo.Value.Day;
+        }
+        if (day is < 1 or > 28) throw new ArgumentException("O dia de vencimento deve ficar entre 1 e 28.");
+        var customer = await _db.Customers.FindAsync(new object[] { customerId }, ct) ?? throw new KeyNotFoundException("Cliente não encontrado.");
+        var old = customer.BillingDay;
+        customer.BillingDay = day;
         await _db.SaveChangesAsync(ct);
-        await _audit.LogAsync("billing", "create_charge", "Charge", charge.Id, newData: $"customer={customerId}; amount={amount}; provider={provider}; external={charge.AsaasId}");
-        return charge;
+
+        var signed = _db.Contracts.Where(k => k.CustomerId == customerId && k.Status == ContractStatus.Assinado);
+        var open = await _db.Charges
+            .Where(c => c.CustomerId == customerId && c.Kind == BillingPlan.Monthly && (c.Status == ChargeStatus.Pendente || c.Status == ChargeStatus.Vencido) && signed.Any(k => k.Id == c.ContractId))
+            .OrderBy(c => c.DueDate).ToListAsync(ct);
+        var contracts = await signed.ToDictionaryAsync(k => k.Id, ct);
+        var first = extendTo.HasValue ? open.FirstOrDefault() : null;
+        int moved = 0, skipped = 0;
+        foreach (var ch in open)
+        {
+            DateTime target;
+            if (ch == first) target = extendTo!.Value.Date;
+            else
+            {
+                if (ch.Status != ChargeStatus.Pendente || ch.DueDate < today) continue;
+                target = day.HasValue ? BillingPlan.ApplyDay(ch.DueDate, day.Value) : BillingPlan.MonthlyDue(contracts[ch.ContractId!.Value], ch.Sequence);
+                if (extendTo.HasValue && target <= extendTo.Value.Date) continue;
+            }
+            if (target == ch.DueDate.Date) continue;
+            if (target < today.Date) { skipped++; continue; }
+            try
+            {
+                // Issue the new payment first so a gateway failure leaves the original charge intact.
+                var fresh = new Charge { Provider = ActiveProvider, Amount = ch.Amount, BillingType = ch.BillingType, Description = ch.Description, DueDate = DateTime.SpecifyKind(target, DateTimeKind.Utc) };
+                await IssueAtGatewayAsync(customer, fresh, ct);
+                var oldId = ch.AsaasId; var oldProvider = ch.Provider; var oldPix = EfiPixArg(ch);
+                ch.DueDate = fresh.DueDate; ch.Status = fresh.Status; ch.Provider = fresh.Provider; ch.AsaasId = fresh.AsaasId; ch.InvoiceUrl = fresh.InvoiceUrl; ch.PixPayload = fresh.PixPayload;
+                ch.PixQrCodeBase64 = fresh.PixQrCodeBase64; ch.BoletoBarCode = fresh.BoletoBarCode; ch.BoletoPdfUrl = fresh.BoletoPdfUrl; ch.EfiBillet = fresh.EfiBillet;
+                _db.ChargeNotices.RemoveRange(_db.ChargeNotices.Where(n => n.ChargeId == ch.Id));
+                await _db.SaveChangesAsync(ct);
+                moved++;
+                if (oldId != null)
+                {
+                    try { _ = oldProvider == ProviderEfi ? await _efi.CancelAsync(oldPix, oldId, ct) : await _asaas.CancelPaymentAsync(oldId, ct); }
+                    catch (IntegrationException) { /* the old payment stays open at the gateway; it is no longer linked to any charge */ }
+                }
+            }
+            catch (IntegrationException ex)
+            {
+                skipped++;
+                await _notify.CreateAsync(NotificationType.Error, NotificationSource.Billing, "Falha ao remarcar cobrança", $"{customer.Name} • parcela {ch.Sequence}: {ex.Message.Truncate(200)}", $"/Customers/Details/{customerId}");
+            }
+        }
+        await _audit.LogAsync("billing", "change_due_day", "Customer", customerId, oldData: old?.ToString(), newData: $"day={day}; moved={moved}; skipped={skipped}");
+        return (moved, skipped);
+    }
+
+    /// <summary>
+    /// Permanently removes a charge (duplicata). Paid/refunded charges and charges that generated a commission are financial records and cannot be deleted;
+    /// an open charge is cancelled at the gateway first so it can no longer be paid.
+    /// </summary>
+    public async Task DeleteChargeAsync(int id, CancellationToken ct = default)
+    {
+        var ch = await _db.Charges.FindAsync(new object[] { id }, ct) ?? throw new KeyNotFoundException();
+        await DeleteChargeCoreAsync(ch, ct);
+        await _db.SaveChangesAsync(ct);
+        await _audit.LogAsync("billing", "delete_charge", "Charge", id, oldData: $"customer={ch.CustomerId}; amount={ch.Amount}; due={ch.DueDate:yyyy-MM-dd}; kind={ch.Kind}; seq={ch.Sequence}");
+    }
+
+    /// <summary>Validates and queues the removal (no save). Throws when the charge must be kept.</summary>
+    public async Task DeleteChargeCoreAsync(Charge ch, CancellationToken ct = default)
+    {
+        if (ch.Status is ChargeStatus.Pago or ChargeStatus.Estornado) throw new InvalidOperationException("Cobrança paga ou estornada não pode ser excluída.");
+        if (await _db.Commissions.AnyAsync(c => c.ChargeId == ch.Id, ct)) throw new InvalidOperationException("Esta cobrança já gerou comissão e não pode ser excluída.");
+        if (ch.AsaasId != null && ch.Status is ChargeStatus.Pendente or ChargeStatus.Vencido)
+        {
+            var ok = ch.Provider == ProviderEfi ? await _efi.CancelAsync(EfiPixArg(ch), ch.AsaasId, ct) : await _asaas.CancelPaymentAsync(ch.AsaasId, ct);
+            if (!ok) throw new InvalidOperationException($"O {GatewayName(ch.Provider)} não permitiu cancelar esta cobrança; ela não foi excluída.");
+        }
+        _db.Charges.Remove(ch);
     }
 
     public async Task RefreshAsync(int id, CancellationToken ct = default)

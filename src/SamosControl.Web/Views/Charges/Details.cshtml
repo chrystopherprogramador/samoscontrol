@@ -18,6 +18,7 @@
         @if (Perms.Has(Perm.WhatsAppSend)) { <form method="post" asp-action="SendWhatsApp" asp-route-id="@Model.Id"><button class="btn btn-sm btn-outline-success"><i class="bi bi-whatsapp"></i> Enviar por WhatsApp</button></form> }
         @if (Perms.Has(Perm.WhatsAppSend)) { <form method="post" asp-action="SendEmail" asp-route-id="@Model.Id"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-envelope"></i> Enviar por e-mail</button></form> }
         @if (Perms.Has(Perm.BillingCancel) && Model.Status is ChargeStatus.Pendente or ChargeStatus.Vencido) { <form method="post" asp-action="Cancel" asp-route-id="@Model.Id" data-confirm="Cancelar esta cobrança?"><button class="btn btn-sm btn-outline-danger">Cancelar</button></form> }
+        @if (Perms.Has(Perm.BillingCancel) && Model.Status is not (ChargeStatus.Pago or ChargeStatus.Estornado)) { <form method="post" asp-action="Delete" asp-route-id="@Model.Id" data-confirm="Excluir definitivamente esta cobrança (duplicata)? Se estiver em aberto, será cancelada no gateway."><button class="btn btn-sm btn-danger">Excluir</button></form> }
     </div></div></div>
 @if (!string.IsNullOrEmpty(Model.PixPayload))
 {

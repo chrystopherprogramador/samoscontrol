@@ -13,7 +13,18 @@
         <dt class="col-4">WhatsApp</dt><dd class="col-8">@Model.WhatsApp</dd>
         <dt class="col-4">Endereço</dt><dd class="col-8">@Model.Address @Model.City @Model.State @Model.PostalCode</dd>
         <dt class="col-4">Asaas</dt><dd class="col-8">@(Model.AsaasCustomerId ?? "não sincronizado")</dd>
+        <dt class="col-4">Dia de vencimento</dt><dd class="col-8">@(Model.BillingDay?.ToString() ?? "conforme contrato")</dd>
     </dl></div>
+    @if (Perms.Has(Perm.BillingCreate))
+    {
+        <div class="card-body border-top pt-2"><form method="post" asp-action="DueDay" asp-route-id="@Model.Id" class="row g-1 align-items-center"
+            onsubmit="return confirm('Remarcar as cobranças em aberto e as futuras para este dia?');">
+            <div class="col-5"><input type="number" name="day" min="1" max="28" value="@Model.BillingDay" class="form-control form-control-sm" placeholder="Dia (1-28)" title="Vazio = volta ao vencimento do contrato" /></div>
+            <div class="col-7"><button class="btn btn-sm btn-outline-warning w-100">Alterar vencimento</button></div>
+            <div class="col-12"><label class="form-label small mb-0">Prorrogar a cobrança em aberto/vencida para (opcional)</label>
+                <input type="date" name="extendTo" class="form-control form-control-sm" /></div>
+            <div class="col-12 form-text">Vale desta cobrança em diante, sem alterar o contrato. Com a data de prorrogação e sem dia, o dia dela passa a ser o vencimento. Tudo vazio = volta ao do contrato.</div></form></div>
+    }
     <div class="card-footer d-flex gap-2 flex-wrap">
         @if (Perms.Has(Perm.CrmEdit)) { <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@Model.Id">Editar</a> }
         @if (Perms.Has(Perm.ContractsCreate)) { <a class="btn btn-sm btn-outline-secondary" asp-controller="Contracts" asp-action="Create" asp-route-customerId="@Model.Id">Novo contrato</a> }

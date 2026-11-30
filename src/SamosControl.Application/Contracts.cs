@@ -585,6 +585,24 @@ public class ContractService
         await _audit.LogAsync("contracts", "cancel", "Contract", id);
     }
 
+    /// <summary>
+    /// Permanently deletes a contract with its parties, signatures, events, PDFs and charges (open ones are cancelled at the gateway).
+    /// Refused when a charge was paid or a commission was generated. The linked implementation project, if any, is kept but detached.
+    /// </summary>
+    public async Task DeleteAsync(int id)
+    {
+        var c = await _db.Contracts.FindAsync(id) ?? throw new KeyNotFoundException("Contrato não encontrado.");
+        await _billing.QueueDeleteChargesAsync(id);
+        foreach (var impl in await _db.Implementations.Where(x => x.ContractId == id).ToListAsync()) impl.ContractId = null;
+        foreach (var next in await _db.Contracts.Where(x => x.PreviousContractId == id).ToListAsync()) next.PreviousContractId = null;
+        var files = new[] { c.OriginalPdfPath, c.FinalPdfPath }.Where(p => !string.IsNullOrEmpty(p)).Select(p => p!).ToList();
+        var info = $"title={c.Title}; customer={c.CustomerId}; status={c.Status}; revision={c.Revision}";
+        _db.Contracts.Remove(c);
+        await _db.SaveChangesAsync();
+        foreach (var f in files) { try { _storage.Delete(f); } catch (IOException) { /* orphan file is harmless */ } }
+        await _audit.LogAsync("contracts", "delete", "Contract", id, oldData: info);
+    }
+
     /// <summary>Troca o vendedor (carteira) do contrato — permitido mesmo após assinado. Só afeta comissões de cobranças pagas depois da troca; as já geradas não são alteradas.</summary>
     public async Task ChangeSellerAsync(int contractId, int? newSellerId, string? changedByUserName = null)
     {

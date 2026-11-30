@@ -280,6 +280,7 @@ public class FileStorage
 
     public Task<byte[]> ReadAsync(string relative) => File.ReadAllBytesAsync(Resolve(relative));
     public bool Exists(string relative) => File.Exists(Resolve(relative));
+    public void Delete(string relative) { var p = Resolve(relative); if (File.Exists(p)) File.Delete(p); }
 }
 
 public class PermissionService
