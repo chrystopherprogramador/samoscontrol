@@ -69,7 +69,7 @@ public static class BillingPlan
     private static bool InGrace(Contract c, DateTime due) => c.GraceEnd.HasValue && due.Date <= c.GraceEnd.Value.Date;
 }
 
-public record ContractBillingResult(int Created, int Failed, bool Closed);
+public record ContractBillingResult(int Created, int Failed, bool Closed, string? Error = null);
 
 /// <summary>Turns a signed contract into Asaas charges. Idempotent: (contract, kind, sequence) is unique.</summary>
 public class ContractBillingService
@@ -103,7 +103,7 @@ public class ContractBillingService
         {
             _db.ContractEvents.Add(new ContractEvent { ContractId = c.Id, Type = "COBRANCA_FALHOU", Details = "Integridade do documento não confere; cobranças bloqueadas." });
             await _db.SaveChangesAsync(ct);
-            return new(0, 1, false);
+            return new(0, 1, false, "integridade do documento não confere");
         }
 
         var today = AppTime.Now.Date;
@@ -164,7 +164,7 @@ public class ContractBillingService
         }
         if (failed > 0)
             await _notify.CreateAsync(NotificationType.Error, NotificationSource.Billing, "Falha ao gerar cobranças do contrato", $"{c.Title}: {failed} cobrança(s) não criada(s). Motivo: {lastError}. Será tentado novamente.", $"/Contracts/Details/{c.Id}");
-        return new(created, failed, closed);
+        return new(created, failed, closed, lastError);
     }
 
     /// <summary>Daily job: extends monthly charges of signed contracts and retries failures.</summary>

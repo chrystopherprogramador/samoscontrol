@@ -283,11 +283,12 @@ public class CustomersController : AppController
                 if (k.MonthlyValue <= 0 || k.MonthlyStart == null) { notes.Add($"\"{k.Title}\" não tem mensalidade/início definidos"); continue; }
                 var r = await _cb.GenerateAsync(k.Id, ct, 12);
                 created += r.Created; failed += r.Failed;
+                if (r.Failed > 0 && r.Error != null) notes.Add(r.Error);
             }
             var cur = await _db.Customers.Where(c => c.Id == id).Select(c => c.BillingDay).FirstOrDefaultAsync(ct);
             var msg = (cur.HasValue ? $"Vencimento alterado para o dia {cur}. " : "Voltou ao vencimento do contrato. ") + $"{moved} cobrança(s) remarcada(s)"
                 + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)" : "") + $"; {created} nova(s) gerada(s)."
-                + (failed > 0 ? $" {failed} falharam no provedor de cobrança (veja os eventos do contrato)." : "")
+                + (failed > 0 ? $" {failed} falharam no provedor de cobrança." : "")
                 + (notes.Count > 0 ? " Atenção: " + string.Join("; ", notes) + "." : "");
             if (failed > 0 || (created == 0 && notes.Count > 0)) FlashWarn(msg); else Flash(msg);
         }

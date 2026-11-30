@@ -451,6 +451,10 @@ public class ChargesController : AppController
         catch (IntegrationException ex) { FlashFail("Falha no provedor de cobrança: " + ex.Message); }
         catch (ArgumentException ex) { FlashFail(ex.Message); }
         catch (KeyNotFoundException ex) { FlashFail(ex.Message); }
+        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or HttpRequestException)
+        {
+            FlashFail("Não foi possível criar a cobrança: " + (ex.InnerException?.Message ?? ex.Message).Truncate(300));
+        }
         return RedirectToAction(nameof(Create), new { customerId = f.CustomerId });
     }
 
