@@ -273,12 +273,23 @@ public class CustomersController : AppController
         {
             var (moved, skipped) = await _billing.ChangeDueDayAsync(id, day, extendTo, ct);
             // Generate right away the charges the new day brings into the next 12 months instead of waiting for the daily job.
-            var created = 0;
-            foreach (var kid in await _db.Contracts.Where(k => k.CustomerId == id && k.Status == ContractStatus.Assinado && !k.BillingClosed).Select(k => k.Id).ToListAsync(ct))
-                created += (await _cb.GenerateAsync(kid, ct, 12)).Created;
+            var created = 0; var failed = 0; var notes = new List<string>();
+            var ks = await _db.Contracts.AsNoTracking().Where(k => k.CustomerId == id).Select(k => new { k.Id, k.Title, k.Status, k.BillingClosed, k.Kind, k.MonthlyValue, k.MonthlyStart }).ToListAsync(ct);
+            if (ks.Count == 0) notes.Add("o cliente não tem contrato");
+            foreach (var k in ks)
+            {
+                if (k.Status != ContractStatus.Assinado) { notes.Add($"\"{k.Title}\" não está assinado ({k.Status})"); continue; }
+                if (k.BillingClosed) { notes.Add($"\"{k.Title}\" está com a cobrança encerrada/concluída"); continue; }
+                if (k.MonthlyValue <= 0 || k.MonthlyStart == null) { notes.Add($"\"{k.Title}\" não tem mensalidade/início definidos"); continue; }
+                var r = await _cb.GenerateAsync(k.Id, ct, 12);
+                created += r.Created; failed += r.Failed;
+            }
             var cur = await _db.Customers.Where(c => c.Id == id).Select(c => c.BillingDay).FirstOrDefaultAsync(ct);
-            Flash((cur.HasValue ? $"Vencimento alterado para o dia {cur}. " : "Voltou ao vencimento do contrato. ") + $"{moved} cobrança(s) remarcada(s)"
-                + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)" : "") + (created > 0 ? $"; {created} nova(s) gerada(s)." : "."));
+            var msg = (cur.HasValue ? $"Vencimento alterado para o dia {cur}. " : "Voltou ao vencimento do contrato. ") + $"{moved} cobrança(s) remarcada(s)"
+                + (skipped > 0 ? $", {skipped} não pôde(ram) ser remarcada(s)" : "") + $"; {created} nova(s) gerada(s)."
+                + (failed > 0 ? $" {failed} falharam no provedor de cobrança (veja os eventos do contrato)." : "")
+                + (notes.Count > 0 ? " Atenção: " + string.Join("; ", notes) + "." : "");
+            if (failed > 0 || (created == 0 && notes.Count > 0)) FlashWarn(msg); else Flash(msg);
         }
         catch (ArgumentException ex) { Flash(ex.Message); }
         return RedirectToAction(nameof(Details), new { id });
