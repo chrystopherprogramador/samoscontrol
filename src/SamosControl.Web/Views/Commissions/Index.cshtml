@@ -1,6 +1,6 @@
 @model List<Commission>
 @{ ViewData["Title"] = "Comissões"; var sellers = (List<Seller>)ViewBag.Sellers; bool auto = ViewBag.Auto; }
-<div class="alert @(auto ? "alert-success" : "alert-info") small">Pagamento: <b>@(auto ? "automático via Efí (Pix)" : "manual")</b>. @(auto ? "Falhas ficam como Erro e podem ser reenviadas." : "Faça o Pix ao vendedor (chave exibida abaixo) e clique em \"Marcar paga\". Para pagar automaticamente, defina PAYOUT_MODE=efi em Configurações → Empresa.")</div>
+<div class="alert @(auto ? "alert-success" : "alert-info") small">Nenhuma comissão é paga sem a sua autorização. Pagamento: <b>@(auto ? "Pix automático via Efí ao autorizar" : "manual")</b>. @(auto ? "Ao clicar em \"Autorizar\" o Pix é enviado na hora e o status é capturado; falhas ficam como Erro e podem ser reenviadas." : "Autorize, faça o Pix ao vendedor (chave exibida abaixo) e clique em \"Marcar paga\". Para enviar o Pix ao autorizar, defina PAYOUT_MODE=efi em Configurações → Empresa.") Também é possível autorizar em lote em <a asp-controller="Payables" asp-action="Index">Contas a pagar</a>.</div>
 <div class="d-flex gap-2 mb-3">
     <form method="get" class="d-flex gap-2 flex-grow-1">
         <select name="status" class="form-select" style="max-width:200px" data-autosubmit="1"><option value="">Todos status</option>@foreach (var s in Enum.GetValues<CommissionStatus>()) { <option value="@s" selected="@(ViewBag.Status == s)">@s</option> }</select>
@@ -14,7 +14,7 @@
 {
     <tr><td>@c.Id</td><td>@c.Seller?.Name</td><td>@c.Customer?.Name</td><td>@c.Kind @c.Sequence</td><td>@c.BaseAmount.Money()</td><td>@c.Percent.ToString("0.##")</td><td class="fw-semibold">@c.Amount.Money()</td>
         <td class="small">@(c.PixKey ?? c.Seller?.PixKey ?? "—")</td>
-        <td><span class="badge @ViewHelpers.Badge(c.Status.ToString())">@c.Status</span>@if (!string.IsNullOrEmpty(c.Error)) { <div class="small text-danger">@c.Error</div> }</td>
+        <td>@if (c.Status == CommissionStatus.Pendente && c.AuthorizedAt == null) { <span class="badge bg-warning text-dark">Aguardando autorização</span> } else { <span class="badge @ViewHelpers.Badge(c.Status.ToString())">@c.Status</span> }@if (!string.IsNullOrEmpty(c.Error)) { <div class="small text-danger">@c.Error</div> }</td>
         <td class="text-nowrap">
         @if (c.Status == CommissionStatus.Paga)
         {
@@ -23,6 +23,10 @@
         }
         @if (Perms.Has(Perm.CommissionsPay))
         {
+            @if (c.Status == CommissionStatus.Pendente && c.AuthorizedAt == null)
+            {
+                <form method="post" asp-action="Authorize" asp-route-id="@c.Id" class="d-inline"><button class="btn btn-sm btn-primary" data-confirm="@(auto ? $"Autorizar e enviar o Pix de {c.Amount.Money()} agora?" : "Autorizar o pagamento desta comissão?")"><i class="bi bi-shield-check"></i> Autorizar</button></form>
+            }
             @if (c.Status is CommissionStatus.Pendente or CommissionStatus.Erro or CommissionStatus.EmProcessamento)
             {
                 <form method="post" asp-action="MarkPaid" asp-route-id="@c.Id" class="d-inline"><input name="reference" class="form-control form-control-sm d-inline-block" style="width:110px" placeholder="comprovante" /> <button class="btn btn-sm btn-success">Marcar paga</button></form>

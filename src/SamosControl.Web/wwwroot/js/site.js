@@ -18,8 +18,25 @@
   if (overlay && shell) overlay.addEventListener('click', function () { shell.classList.remove('sidebar-open'); });
 
   document.addEventListener('submit', function (e) {
-    var m = e.target.getAttribute('data-confirm');
+    var m = e.target.getAttribute('data-confirm') || (e.submitter && e.submitter.getAttribute('data-confirm'));
     if (m && !window.confirm(m)) e.preventDefault();
+  });
+
+  // Bulk selection: <form data-bulk> with [data-bulk-all], [data-bulk-item], [data-bulk-count], [data-bulk-action]
+  document.querySelectorAll('form[data-bulk]').forEach(function (f) {
+    // f.elements also covers inputs outside the form tied to it by the form="id" attribute
+    var all = Array.prototype.find.call(f.elements, function (e) { return e.hasAttribute('data-bulk-all'); }) || f.querySelector('[data-bulk-all]');
+    var items = function () { return Array.prototype.filter.call(f.elements, function (e) { return e.hasAttribute('data-bulk-item'); }); };
+    function sync() {
+      var list = items(), n = 0;
+      list.forEach(function (i) { if (i.checked) n++; });
+      f.querySelectorAll('[data-bulk-count]').forEach(function (c) { c.textContent = n; });
+      f.querySelectorAll('[data-bulk-action]').forEach(function (b) { b.disabled = n === 0; });
+      if (all) { all.checked = n > 0 && n === list.length; all.indeterminate = n > 0 && n < list.length; all.disabled = list.length === 0; }
+    }
+    if (all) all.addEventListener('change', function () { items().forEach(function (i) { i.checked = all.checked; }); sync(); });
+    document.addEventListener('change', function (e) { if (e.target.form === f && e.target.hasAttribute('data-bulk-item')) sync(); });
+    sync();
   });
 
   // Charts: <canvas data-chart="bar|line|doughnut" data-labels='[..]' data-values='[..]' data-label="...">

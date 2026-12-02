@@ -134,6 +134,8 @@ public class AutomationService
                 L($"Avisos de cobrança: {notices.Sent} enviado(s), {notices.Failed} com erro, {notices.Skipped} ignorado(s) (sem contato, canal não configurado, já enviado ou tentativas esgotadas)");
                 var com = await Step("comissões", () => _sp.GetRequiredService<CommissionService>().ProcessAsync(ct), new CommissionRun(0, 0, 0, 0));
                 L($"Comissões: {com.Created} gerada(s), {com.Paid} paga(s), {com.Failed} com erro, {com.Cancelled} cancelada(s)");
+                var pay = await Step("contas a pagar", () => _sp.GetRequiredService<PayableService>().ProcessAsync(ct), (0, 0));
+                if (pay.Item1 + pay.Item2 > 0) L($"Contas a pagar (Pix em processamento): {pay.Item1} paga(s), {pay.Item2} com erro");
                 if (errors.Count > 0) throw new InvalidOperationException("Etapas com falha: " + string.Join(", ", errors) + ". Veja o log da execução.");
                 return $"{n} cobranças marcadas como vencidas; {gen} cobrança(s) de contratos geradas; {paid} cobrança(s) Efí atualizadas; comissões: {com.Created} geradas, {com.Paid} pagas";
             }

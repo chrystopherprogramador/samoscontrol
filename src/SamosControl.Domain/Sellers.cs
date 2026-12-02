@@ -62,4 +62,7 @@ public class Commission : BaseEntity
     public int Attempts { get; set; }
     public DateTime? PaidAt { get; set; }
     [MaxLength(500)] public string? Error { get; set; }
+    /// <summary>Payout only happens after a user authorizes it (Contas a pagar / Comissões); null = waiting for authorization.</summary>
+    public DateTime? AuthorizedAt { get; set; }
+    public int? AuthorizedByUserId { get; set; }
 }

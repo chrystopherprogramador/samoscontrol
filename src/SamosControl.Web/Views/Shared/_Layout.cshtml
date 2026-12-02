@@ -65,10 +65,11 @@
                 <a class="axis-side-item @Active("Sellers")" asp-controller="Sellers" asp-action="Index"><i class="bi bi-person-badge"></i> Vendedores</a>
                 <a class="axis-side-item @Active("Commissions")" asp-controller="Commissions" asp-action="Index"><i class="bi bi-cash-stack"></i> Comissões</a>
             }
-            @if (Perms.Has(Perm.BillingView))
+            @if (Perms.Has(Perm.BillingView) || Perms.Has(Perm.PayablesView))
             {
                 <div class="axis-side-title">Financeiro</div>
-                <a class="axis-side-item @Active("Charges")" asp-controller="Charges" asp-action="Index"><i class="bi bi-cash-coin"></i> Cobranças</a>
+                @if (Perms.Has(Perm.BillingView)) { <a class="axis-side-item @Active("Charges")" asp-controller="Charges" asp-action="Index"><i class="bi bi-cash-coin"></i> Cobranças</a> }
+                @if (Perms.Has(Perm.PayablesView)) { <a class="axis-side-item @Active("Payables")" asp-controller="Payables" asp-action="Index"><i class="bi bi-wallet2"></i> Contas a pagar</a> }
             }
             @if (Perms.Has(Perm.WhatsAppView))
             {

@@ -1,0 +1,16 @@
+@model PayableForm
+@{ ViewData["Title"] = Model.Id == 0 ? "Nova conta a pagar" : "Editar conta a pagar"; }
+<form method="post" asp-action="Save" class="card" style="max-width:800px"><div class="card-body"><div class="row g-3">
+    <div asp-validation-summary="All" class="text-danger small col-12"></div>
+    <input type="hidden" asp-for="Id" />
+    <div class="col-md-8"><label class="form-label">Descrição *</label><input asp-for="Description" class="form-control" required maxlength="200" /></div>
+    <div class="col-md-4"><label class="form-label">Categoria</label><input asp-for="Category" class="form-control" maxlength="60" placeholder="Aluguel, Fornecedor..." /></div>
+    <div class="col-md-6"><label class="form-label">Favorecido</label><input asp-for="Payee" class="form-control" maxlength="200" /></div>
+    <div class="col-md-3"><label class="form-label">Valor *</label><input asp-for="Amount" type="number" step="0.01" min="0.01" class="form-control" required /></div>
+    <div class="col-md-3"><label class="form-label">Vencimento *</label><input asp-for="DueDate" type="date" class="form-control" required /></div>
+    <div class="col-12"><hr class="my-1" /><h6 class="mb-0">Forma de pagamento</h6><div class="form-text">Com chave Pix (e PAYOUT_MODE=efi) o Pix é enviado pela Efí quando você autorizar. Sem chave, a conta é paga manualmente.</div></div>
+    <div class="col-md-4"><label class="form-label">Tipo da chave Pix</label><select asp-for="PixKeyType" class="form-select"><option value="">—</option><option value="CPF">CPF</option><option value="CNPJ">CNPJ</option><option value="EMAIL">E-mail</option><option value="PHONE">Telefone</option><option value="EVP">Aleatória</option></select></div>
+    <div class="col-md-8"><label class="form-label">Chave Pix</label><input asp-for="PixKey" class="form-control" maxlength="200" /></div>
+    <div class="col-12"><label class="form-label">Linha digitável / código de barras</label><input asp-for="BarCode" class="form-control" maxlength="120" /></div>
+    <div class="col-12"><label class="form-label">Observações</label><textarea asp-for="Notes" class="form-control" rows="2" maxlength="1000"></textarea></div>
+</div></div><div class="card-footer"><button class="btn btn-primary">Salvar</button> <a class="btn btn-outline-secondary" asp-action="Index">Cancelar</a></div></form>

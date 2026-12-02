@@ -56,7 +56,7 @@
         <div class="col-12"><button class="btn btn-sm btn-outline-primary w-100">Adicionar parte</button></div></form></div> }
     </div>
     <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span>Cobranças do contrato</span>
-        @if (Model.Status == ContractStatus.Assinado && Perms.Has(Perm.BillingCreate))
+        @if (ContractBillingService.IsBillable(Model.Status) && Perms.Has(Perm.BillingCreate))
         {
             <div class="d-flex gap-1">
                 <form method="post" asp-action="GenerateCharges" asp-route-id="@Model.Id"><button class="btn btn-sm btn-outline-primary">Gerar / sincronizar</button></form>
@@ -65,8 +65,8 @@
         }</div>
     <div class="card-body small">
         <div class="mb-2">Implantação: <strong>@ContractService.Money(BillingPlan.NetImplementation(Model))</strong> em @Model.ImplementationInstallments× · Mensalidade: <strong>@ContractService.Money(Model.MonthlyValue)</strong> @(Model.MonthlyMonths.HasValue ? $"por {Model.MonthlyMonths} meses" : "(prazo indeterminado)") · @(Model.BillingClosed ? "recorrência encerrada/completa" : "recorrência ativa")</div>
-        @if (Model.Status != ContractStatus.Assinado) { <div class="text-muted">As cobranças são geradas automaticamente quando todas as partes assinam.</div> }
-        else if (charges.Count == 0) { <div class="text-muted">Nenhuma cobrança gerada ainda.</div> }
+        @if (!ContractBillingService.IsBillable(Model.Status)) { <div class="text-muted">As cobranças são geradas automaticamente quando todas as partes assinam.</div> }
+        else if (charges.Count == 0) { <div class="text-muted">@(Model.Status == ContractStatus.Assinado ? "Nenhuma cobrança gerada ainda." : "Aguardando assinatura: as cobranças são geradas ao assinar, ou agora em \"Gerar / sincronizar\".")</div> }
         else
         {
             <table class="table table-sm mb-0"><tbody>

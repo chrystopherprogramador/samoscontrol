@@ -40,6 +40,28 @@ public class CustomerDueDayTests
         Assert.True(moved >= 1);
         Assert.Equal(k.MonthlyStart, (await db.Contracts.AsNoTracking().FirstAsync()).MonthlyStart);
     }
+
+    [Fact]
+    public async Task AwaitingSignature_CanBeBilledOnDemand_AndCancellingCancelsItsCharges()
+    {
+        var asaas = new FakeAsaas();
+        using var h = new TestHost(configure: s => s.AddSingleton<IAsaasIntegration>(asaas));
+        using var sc = h.Scope();
+        var db = sc.ServiceProvider.GetRequiredService<AppDbContext>();
+        var cust = new Customer { Name = "ACME" };
+        db.Customers.Add(cust); await db.SaveChangesAsync();
+        var k = new Contract { Title = "t", CustomerId = cust.Id, Status = ContractStatus.AguardandoAssinatura, MonthlyValue = 100, MonthlyStart = AppTime.Now.Date.AddDays(5), MonthlyMonths = 2 };
+        var draft = new Contract { Title = "r", CustomerId = cust.Id, Status = ContractStatus.Rascunho, MonthlyValue = 100, MonthlyStart = AppTime.Now.Date.AddDays(5), MonthlyMonths = 2 };
+        db.Contracts.AddRange(k, draft); await db.SaveChangesAsync();
+        var cb = sc.ServiceProvider.GetRequiredService<ContractBillingService>();
+
+        Assert.Equal(2, (await cb.GenerateAsync(k.Id)).Created);
+        Assert.Equal(0, (await cb.GenerateAsync(draft.Id)).Created);
+        Assert.Equal(0, await cb.GenerateDueAsync()); // the daily job still bills only signed contracts
+
+        await sc.ServiceProvider.GetRequiredService<ContractService>().CancelAsync(k.Id);
+        Assert.All(await db.Charges.AsNoTracking().Where(c => c.ContractId == k.Id).ToListAsync(), c => Assert.Equal(ChargeStatus.Cancelado, c.Status));
+    }
 }
 
 

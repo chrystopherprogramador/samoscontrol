@@ -1,0 +1,102 @@
+@model List<PayableRow>
+@{
+    ViewData["Title"] = "Contas a pagar";
+    bool auto = ViewBag.Auto;
+    var canPay = Perms.Has(Perm.PayablesManage); var canCom = Perms.Has(Perm.CommissionsPay);
+    var canBulk = canPay || canCom;
+    var total = (int)ViewBag.Total;
+    var back = Context.Request.QueryString.ToString();
+    var filtered = !string.IsNullOrWhiteSpace((string?)ViewBag.Q) || !string.IsNullOrWhiteSpace((string?)ViewBag.State) || !string.IsNullOrWhiteSpace((string?)ViewBag.Origin)
+                   || ViewBag.From != null || ViewBag.To != null || (bool)ViewBag.Canceled;
+    var cols = canBulk ? 9 : 8;
+}
+<div class="alert @(auto ? "alert-success" : "alert-info") small mb-3">
+    Nada é pago sem a sua autorização. @(auto ? "Ao autorizar, comissões e contas com chave Pix são pagas na hora via Pix (Efí) e o status é capturado; as demais ficam para pagamento manual." : "Pagamento manual: autorize, pague e clique em \"Marcar paga\". Para enviar o Pix ao autorizar, defina PAYOUT_MODE=efi em Configurações → Empresa.")
+</div>
+<form method="get" class="card card-body mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-12 col-md-4 col-xl-3"><label class="form-label small mb-1">Descrição / favorecido / vendedor / cliente</label>
+            <input type="search" name="q" value="@ViewBag.Q" class="form-control" placeholder="Buscar..." /></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Situação</label>
+            <select name="state" class="form-select" data-autosubmit="1"><option value="">Todas (exceto canceladas)</option>
+                @foreach (var s in PayablesController.States) { <option value="@s" selected="@(ViewBag.State == s)">@s</option> }</select></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Origem</label>
+            <select name="origin" class="form-select" data-autosubmit="1"><option value="">Todas</option>
+                <option value="conta" selected="@(ViewBag.Origin == "conta")">Contas</option>
+                <option value="comissao" selected="@(ViewBag.Origin == "comissao")">Comissões</option></select></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Vencimento de</label>
+            <input type="date" name="from" value="@(((DateTime?)ViewBag.From)?.ToString("yyyy-MM-dd"))" class="form-control" /></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">até</label>
+            <input type="date" name="to" value="@(((DateTime?)ViewBag.To)?.ToString("yyyy-MM-dd"))" class="form-control" /></div>
+        <div class="col-12 col-md-auto"><div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="canceled" value="true" id="chkCanceled" checked="@((bool)ViewBag.Canceled)" data-autosubmit="1" />
+            <label class="form-check-label" for="chkCanceled">Mostrar canceladas</label></div></div>
+        <div class="col-12 col-xl-auto d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary"><i class="bi bi-funnel"></i> Filtrar</button>
+            @if (filtered) { <a class="btn btn-outline-secondary" asp-action="Index"><i class="bi bi-x-lg"></i> Limpar</a> }
+            @if (canPay) { <a class="btn btn-primary" asp-action="Create"><i class="bi bi-plus-lg"></i> Nova conta</a> }
+        </div>
+    </div>
+</form>
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-3"><div class="card card-body py-2"><div class="small text-muted">Em aberto</div><div class="fs-5 fw-semibold">@(((decimal)ViewBag.OpenAmount).Money())</div></div></div>
+    <div class="col-6 col-md-3"><div class="card card-body py-2"><div class="small text-muted">Aguardando autorização</div><div class="fs-5 fw-semibold text-warning">@(((decimal)ViewBag.WaitingAmount).Money())</div></div></div>
+</div>
+<form method="post" asp-action="Bulk" data-bulk id="bulkForm">
+<input type="hidden" name="back" value="@back" />
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <span class="text-muted small">@total item(ns) • @(((decimal)ViewBag.TotalAmount).Money())@(total > Model.Count ? $" • exibindo {Model.Count}" : "")</span>
+    @if (canBulk)
+    {
+        <span class="text-muted small ms-md-auto"><span data-bulk-count>0</span> selecionado(s)</span>
+        <button type="submit" name="op" value="autorizar" class="btn btn-sm btn-primary" disabled data-bulk-action
+                data-confirm="@(auto ? "Autorizar os itens selecionados? Comissões e contas com chave Pix serão pagas agora via Pix (Efí)." : "Autorizar o pagamento dos itens selecionados?")">
+            <i class="bi bi-shield-check"></i> Autorizar pagamento</button>
+        <button type="submit" name="op" value="cancelar" class="btn btn-sm btn-outline-danger" disabled data-bulk-action
+                data-confirm="Cancelar os itens selecionados?"><i class="bi bi-x-circle"></i> Cancelar</button>
+    }
+</div>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 align-middle"><thead><tr>
+@if (canBulk) { <th style="width:36px"><input type="checkbox" class="form-check-input" form="bulkForm" data-bulk-all title="Selecionar todos" /></th> }
+<th>Origem</th><th>Descrição</th><th>Favorecido</th><th>Valor</th><th>Vencimento</th><th>Pix / boleto</th><th>Situação</th><th></th></tr></thead><tbody>
+@foreach (var r in Model)
+{
+    var can = r.IsCommission ? canCom : canPay;
+    <tr>
+        @if (canBulk) { <td>@if (can && (r.Authorizable || r.State == PayablesController.Failed)) { <input type="checkbox" class="form-check-input" form="bulkForm" name="keys" value="@r.Key" data-bulk-item /> }</td> }
+        <td><span class="badge bg-light text-dark border">@(r.IsCommission ? "Comissão" : "Conta")</span></td>
+        <td>@r.Description @if (!string.IsNullOrEmpty(r.Reference)) { <div class="small text-muted">Ref.: @r.Reference</div> }</td>
+        <td>@r.Payee</td>
+        <td class="fw-semibold">@r.Amount.Money()</td>
+        <td>@r.Due.ToString("dd/MM/yyyy")</td>
+        <td class="small">@(r.Pix ?? r.BarCode ?? "—")</td>
+        <td><span class="badge @PayablesController.BadgeOf(r.State)">@r.State</span>@if (r.PaidAt.HasValue) { <div class="small text-muted">@r.PaidAt.Local()</div> }@if (!string.IsNullOrEmpty(r.Error)) { <div class="small text-danger">@r.Error</div> }</td>
+        <td class="text-nowrap">
+        @if (r.IsCommission)
+        {
+            <a class="btn btn-sm btn-outline-secondary" asp-controller="Commissions" asp-action="Index">Comissões</a>
+        }
+        else if (canPay)
+        {
+            var editable = r.State is PayablesController.Waiting or PayablesController.Authorized or PayablesController.Failed;
+            @if (r.Authorizable)
+            {
+                <form method="post" asp-action="Authorize" asp-route-id="@r.Id" class="d-inline"><input type="hidden" name="back" value="@back" /><button class="btn btn-sm btn-primary" data-confirm="@(auto && r.Pix != null ? $"Autorizar e enviar o Pix de {r.Amount.Money()} agora?" : "Autorizar o pagamento desta conta?")"><i class="bi bi-shield-check"></i> Autorizar</button></form>
+            }
+            @if (editable)
+            {
+                <form method="post" asp-action="MarkPaid" asp-route-id="@r.Id" class="d-inline"><input type="hidden" name="back" value="@back" /><input name="reference" class="form-control form-control-sm d-inline-block" style="width:110px" placeholder="comprovante" /> <button class="btn btn-sm btn-success">Marcar paga</button></form>
+            }
+            @if (r.State == PayablesController.Failed && r.Pix != null) { <form method="post" asp-action="Retry" asp-route-id="@r.Id" class="d-inline"><input type="hidden" name="back" value="@back" /><button class="btn btn-sm btn-outline-primary" data-confirm="Reenviar o Pix desta conta?">Reenviar Pix</button></form> }
+            @if (editable)
+            {
+                <a class="btn btn-sm btn-outline-secondary" asp-action="Edit" asp-route-id="@r.Id" title="Editar"><i class="bi bi-pencil"></i></a>
+                <form method="post" asp-action="Cancel" asp-route-id="@r.Id" class="d-inline"><input type="hidden" name="back" value="@back" /><button class="btn btn-sm btn-outline-danger" title="Cancelar" data-confirm="Cancelar esta conta?"><i class="bi bi-x-lg"></i></button></form>
+            }
+        }
+        </td>
+    </tr>
+}
+@if (Model.Count == 0) { <tr><td colspan="@cols" class="text-center text-muted py-4">Nenhuma conta@(filtered ? " com esses filtros" : "").</td></tr> }
+</tbody></table></div></div>

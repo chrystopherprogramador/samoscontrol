@@ -1,11 +1,67 @@
 @model List<Charge>
-@{ ViewData["Title"] = "Cobranças"; }
-<div class="d-flex gap-2 mb-3">
-    <form method="get" class="d-flex gap-2 flex-grow-1"><select name="status" class="form-select" style="max-width:220px" data-autosubmit="1"><option value="">Todos status</option>
-        @foreach (var s in Enum.GetValues<ChargeStatus>()) { <option value="@s" selected="@(ViewBag.Status == s)">@s</option> }</select></form>
-    @if (Perms.Has(Perm.BillingCreate)) { <a class="btn btn-primary" asp-action="Create"><i class="bi bi-plus-lg"></i> Nova cobrança</a> }
+@{
+    ViewData["Title"] = "Cobranças";
+    var canBulk = Perms.Has(Perm.BillingCancel); var cols = canBulk ? 8 : 7;
+    var total = (int)(ViewBag.Total ?? 0);
+    var filtered = ViewBag.Status != null || !string.IsNullOrWhiteSpace((string?)ViewBag.Q) || ViewBag.From != null || ViewBag.To != null
+                   || ViewBag.Type != null || (bool)ViewBag.Canceled || !string.IsNullOrWhiteSpace((string?)ViewBag.Provider) || !string.IsNullOrWhiteSpace((string?)ViewBag.Kind);
+}
+<form method="get" class="card card-body mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-12 col-md-4 col-xl-3"><label class="form-label small mb-1">Cliente / documento / serviço / nº</label>
+            <input type="search" name="q" value="@ViewBag.Q" class="form-control" placeholder="Buscar..." /></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Status</label>
+            <select name="status" class="form-select" data-autosubmit="1"><option value="">Todos (exceto cancelados)</option>
+                @foreach (var s in Enum.GetValues<ChargeStatus>()) { <option value="@s" selected="@(ViewBag.Status == s)">@s</option> }</select></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Vencimento de</label>
+            <input type="date" name="from" value="@(((DateTime?)ViewBag.From)?.ToString("yyyy-MM-dd"))" class="form-control" /></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">até</label>
+            <input type="date" name="to" value="@(((DateTime?)ViewBag.To)?.ToString("yyyy-MM-dd"))" class="form-control" /></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Tipo</label>
+            <select name="type" class="form-select" data-autosubmit="1"><option value="">Todos</option>
+                @foreach (var t in Enum.GetValues<BillingType>()) { <option value="@t" selected="@(ViewBag.Type == t)">@t</option> }</select></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Gateway</label>
+            <select name="provider" class="form-select" data-autosubmit="1"><option value="">Todos</option>
+                @foreach (string p in ViewBag.Providers) { <option value="@p" selected="@(ViewBag.Provider == p)">@p</option> }</select></div>
+        <div class="col-6 col-md-2 col-xl"><label class="form-label small mb-1">Origem</label>
+            <select name="kind" class="form-select" data-autosubmit="1"><option value="">Todas</option>
+                @foreach (string k in ViewBag.Kinds) { <option value="@k" selected="@(ViewBag.Kind == k)">@k</option> }</select></div>
+        <div class="col-12 col-md-auto"><div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="canceled" value="true" id="chkCanceled" checked="@((bool)ViewBag.Canceled)" data-autosubmit="1" />
+            <label class="form-check-label" for="chkCanceled">Mostrar canceladas</label></div></div>
+        <div class="col-12 col-xl-auto d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary"><i class="bi bi-funnel"></i> Filtrar</button>
+            @if (filtered) { <a class="btn btn-outline-secondary" asp-action="Index"><i class="bi bi-x-lg"></i> Limpar</a> }
+            @if (Perms.Has(Perm.BillingCreate)) { <a class="btn btn-primary" asp-action="Create"><i class="bi bi-plus-lg"></i> Nova cobrança</a> }
+        </div>
+    </div>
+</form>
+<form method="post" asp-action="Bulk" data-bulk>
+<input type="hidden" name="back" value="@Context.Request.QueryString" />
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <span class="text-muted small">@total cobrança(s) • @(((decimal)ViewBag.TotalAmount).Money())@(total > Model.Count ? $" • exibindo as {Model.Count} mais recentes" : "")</span>
+    @if (canBulk)
+    {
+        <span class="text-muted small ms-md-auto"><span data-bulk-count>0</span> selecionada(s)</span>
+        <button type="submit" name="op" value="baixar" class="btn btn-sm btn-success" disabled data-bulk-action
+                data-confirm="Dar baixa (marcar como paga) nas cobranças selecionadas? A baixa também será feita no banco (Efí/Asaas).">
+            <i class="bi bi-check2-circle"></i> Dar baixa (pago)</button>
+        <button type="submit" name="op" value="cancelar" class="btn btn-sm btn-outline-danger" disabled data-bulk-action
+                data-confirm="Cancelar as cobranças selecionadas? Elas também serão canceladas no banco (Efí/Asaas).">
+            <i class="bi bi-x-circle"></i> Cancelar no banco</button>
+    }
 </div>
-<div class="card"><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>#</th><th>Cliente</th><th>Serviço</th><th>Valor</th><th>Vencimento</th><th>Tipo</th><th>Status</th></tr></thead><tbody>
-@foreach (var c in Model) { <tr><td><a asp-action="Details" asp-route-id="@c.Id">@c.Id</a></td><td>@c.Customer?.Name</td><td>@c.ServiceName</td><td>@c.Amount.Money()</td><td>@c.DueDate.Local("dd/MM/yyyy")</td><td>@c.BillingType</td><td><span class="badge @ViewHelpers.Badge(c.Status.ToString())">@c.Status</span></td></tr> }
-@if (Model.Count == 0) { <tr><td colspan="7" class="text-center text-muted py-4">Nenhuma cobrança.</td></tr> }
+<div class="card"><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr>
+@if (canBulk) { <th style="width:36px"><input type="checkbox" class="form-check-input" data-bulk-all title="Selecionar todas as pendentes/vencidas" /></th> }
+<th>#</th><th>Cliente</th><th>Serviço</th><th>Valor</th><th>Vencimento</th><th>Tipo</th><th>Status</th></tr></thead><tbody>
+@foreach (var c in Model)
+{
+    var open = c.Status is ChargeStatus.Pendente or ChargeStatus.Vencido;
+    <tr>
+        @if (canBulk) { <td>@if (open) { <input type="checkbox" class="form-check-input" name="ids" value="@c.Id" data-bulk-item /> }</td> }
+        <td><a asp-action="Details" asp-route-id="@c.Id">@c.Id</a></td><td>@c.Customer?.Name</td><td>@c.ServiceName</td><td>@c.Amount.Money()</td><td>@c.DueDate.Local("dd/MM/yyyy")</td><td>@c.BillingType</td><td><span class="badge @ViewHelpers.Badge(c.Status.ToString())">@c.Status</span></td>
+    </tr>
+}
+@if (Model.Count == 0) { <tr><td colspan="@cols" class="text-center text-muted py-4">Nenhuma cobrança@(filtered ? " com esses filtros" : "").</td></tr> }
 </tbody></table></div></div>
+</form>

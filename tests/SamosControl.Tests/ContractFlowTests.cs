@@ -23,6 +23,7 @@ public class FakeAsaas : IAsaasIntegration
     public Task<AsaasPix> GetPixQrCodeAsync(string paymentId, CancellationToken ct = default) => Task.FromResult(new AsaasPix("payload", "img", null));
     public Task<AsaasPayment> GetPaymentAsync(string paymentId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<bool> CancelPaymentAsync(string paymentId, CancellationToken ct = default) => Task.FromResult(true);
+    public Task ReceiveInCashAsync(string paymentId, DateTime paymentDate, decimal value, CancellationToken ct = default) => Task.CompletedTask;
 }
 
 public class FakeEvolution : IEvolutionApiIntegration

@@ -31,6 +31,7 @@ public class AppDbContext : DbContext
     public DbSet<Charge> Charges => Set<Charge>();
     public DbSet<Seller> Sellers => Set<Seller>();
     public DbSet<Commission> Commissions => Set<Commission>();
+    public DbSet<Payable> Payables => Set<Payable>();
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
     public DbSet<ChargeNotice> ChargeNotices => Set<ChargeNotice>();
     public DbSet<WhatsAppConversation> WhatsAppConversations => Set<WhatsAppConversation>();
@@ -218,6 +219,12 @@ public class AppDbContext : DbContext
             e.Property(x => x.MonthlyPercent).HasPrecision(5, 2);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.WaInstance).IsUnique().HasFilter("\"WaInstance\" IS NOT NULL");
+        });
+        b.Entity<Payable>(e =>
+        {
+            e.HasIndex(x => new { x.Status, x.DueDate });
+            e.Property(x => x.Amount).HasPrecision(14, 2);
+            e.Property(x => x.PaidAmount).HasPrecision(14, 2);
         });
         b.Entity<Commission>(e =>
         {

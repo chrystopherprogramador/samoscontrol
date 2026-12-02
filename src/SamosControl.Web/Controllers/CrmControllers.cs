@@ -298,7 +298,7 @@ public class CustomersController : AppController
             if (ks.Count == 0) notes.Add("o cliente não tem contrato");
             foreach (var k in ks)
             {
-                if (k.Status != ContractStatus.Assinado) { notes.Add($"\"{k.Title}\" não está assinado ({k.Status})"); continue; }
+                if (!ContractBillingService.IsBillable(k.Status)) { notes.Add($"\"{k.Title}\" não está assinado nem aguardando assinatura ({k.Status})"); continue; }
                 if (k.BillingClosed) { notes.Add($"\"{k.Title}\" está com a cobrança encerrada/concluída"); continue; }
                 if (k.MonthlyValue <= 0 || k.MonthlyStart == null) { notes.Add($"\"{k.Title}\" não tem mensalidade/início definidos"); continue; }
                 var r = await _cb.GenerateAsync(k.Id, ct, 12);

@@ -141,6 +141,19 @@ public class CommissionsController : AppController
     }
 
     [HttpPost, RequirePermission(Perm.CommissionsPay)]
+    public async Task<IActionResult> Authorize(int id)
+    {
+        try { Flash(AuthorizationMessage(await _svc.AuthorizeAsync(new[] { id }))); }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException) { FlashFail(ex.Message); }
+        return RedirectToAction(nameof(Index));
+    }
+
+    public static string AuthorizationMessage(CommissionAuthorization r) =>
+        r.Authorized == 0 ? "Nenhuma comissão pendente de autorização."
+        : r.Automatic ? $"{r.Authorized} comissão(ões) autorizada(s): {r.Paid} paga(s) via Pix, {r.Processing} em processamento no banco, {r.Failed} com erro."
+        : $"{r.Authorized} comissão(ões) autorizada(s). Faça o Pix ao vendedor e clique em \"Marcar paga\".";
+
+    [HttpPost, RequirePermission(Perm.CommissionsPay)]
     public async Task<IActionResult> MarkPaid(int id, string? reference) => await Act(() => _svc.MarkPaidAsync(id, reference), "Comissão marcada como paga.");
 
     [HttpPost, RequirePermission(Perm.CommissionsPay)]

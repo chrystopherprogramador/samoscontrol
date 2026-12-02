@@ -127,12 +127,12 @@ public class BillingService
         var doc = new string((customer.Document ?? "").Where(char.IsDigit).ToArray());
         if (doc.Length is not (11 or 14)) throw new ArgumentException("O cliente precisa de CPF/CNPJ válido para localizar os boletos na Efí.");
         var today = AppTime.Now.Date;
-        var listed = await _efi.ListBilletsAsync(today.AddDays(-90), today.AddDays(1), ct);
+        var listed = await _efi.ListBilletsAsync(today.AddDays(-90), today.AddDays(1), ct, doc);
         var known = (await _db.Charges.Where(x => x.Provider == ProviderEfi && x.AsaasId != null).Select(x => x.AsaasId!).ToListAsync(ct)).ToHashSet();
         var pool = listed.Where(l => l.Document == doc && l.ExpireAt.HasValue && !known.Contains(l.Charge.Id) && MapStatus(l.Charge.Status) != ChargeStatus.Cancelado)
             .OrderBy(l => l.ExpireAt).ToList();
         var imported = 0;
-        foreach (var c in await _db.Contracts.Where(k => k.CustomerId == customerId && k.Status == ContractStatus.Assinado).ToListAsync(ct))
+        foreach (var c in await _db.Contracts.Where(k => k.CustomerId == customerId && (k.Status == ContractStatus.Assinado || k.Status == ContractStatus.AguardandoAssinatura)).ToListAsync(ct))
         {
             var have = (await _db.Charges.Where(x => x.ContractId == c.Id && x.Kind != "AVULSA").Select(x => new { x.Kind, x.Sequence }).ToListAsync(ct)).Select(x => (x.Kind, x.Sequence)).ToHashSet();
             foreach (var item in BillingPlan.Build(c, today.AddYears(3), customer.BillingDay).Where(i => !have.Contains((i.Kind, i.Sequence))))
@@ -204,7 +204,7 @@ public class BillingService
         customer.BillingDay = day;
         await _db.SaveChangesAsync(ct);
 
-        var signed = _db.Contracts.Where(k => k.CustomerId == customerId && k.Status == ContractStatus.Assinado);
+        var signed = _db.Contracts.Where(k => k.CustomerId == customerId && (k.Status == ContractStatus.Assinado || k.Status == ContractStatus.AguardandoAssinatura));
         var open = await _db.Charges
             .Where(c => c.CustomerId == customerId && c.Kind == BillingPlan.Monthly && (c.Status == ChargeStatus.Pendente || c.Status == ChargeStatus.Vencido) && signed.Any(k => k.Id == c.ContractId))
             .OrderBy(c => c.DueDate).ToListAsync(ct);
@@ -357,6 +357,26 @@ public class BillingService
         ch.Status = ChargeStatus.Cancelado;
         await _db.SaveChangesAsync(ct);
         await _audit.LogAsync("billing", "cancel_charge", "Charge", id);
+    }
+
+    /// <summary>
+    /// Baixa manual feita pelo usuário: registra o pagamento no gateway (Efí settle / Asaas receiveInCash) e só então marca como paga.
+    /// Se o gateway recusar, nada é alterado aqui, para o sistema e o banco nunca divergirem.
+    /// </summary>
+    public async Task SettleManualAsync(int id, CancellationToken ct = default)
+    {
+        var ch = await _db.Charges.FindAsync(new object[] { id }, ct) ?? throw new KeyNotFoundException();
+        if (ch.Status is not (ChargeStatus.Pendente or ChargeStatus.Vencido)) throw new InvalidOperationException("Somente cobranças pendentes ou vencidas podem receber baixa.");
+        var today = AppTime.Now.Date;
+        if (ch.AsaasId != null)
+        {
+            if (ch.Provider == ProviderEfi) await _efi.SettleAsync(EfiPixArg(ch), ch.AsaasId, ct);
+            else await _asaas.ReceiveInCashAsync(ch.AsaasId, today, ch.Amount, ct);
+        }
+        ch.Status = ChargeStatus.Pago; ch.PaidAt = DateTime.UtcNow; ch.PaidAmount = ch.Amount;
+        await _db.SaveChangesAsync(ct);
+        await _audit.LogAsync("billing", "settle_manual", "Charge", id, newData: $"amount={ch.Amount}; provider={ch.Provider}; external={ch.AsaasId}");
+        await CommissionsAsync(ct);
     }
 
     /// <summary>

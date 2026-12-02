@@ -580,9 +580,12 @@ public class ContractService
         if (c.Status == ContractStatus.Assinado) throw new InvalidOperationException("Contrato assinado não pode ser cancelado.");
         c.Status = ContractStatus.Cancelado;
         c.CancelledAt = DateTime.UtcNow;
+        c.BillingClosed = true;
         _db.ContractEvents.Add(new ContractEvent { ContractId = id, Type = "CANCELADO" });
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("contracts", "cancel", "Contract", id);
+        // Charges may already exist for a contract awaiting signature (billed on demand); a cancelled contract keeps none open.
+        var cancelledCharges = await _billing.CancelOpenChargesAsync(id);
+        await _audit.LogAsync("contracts", "cancel", "Contract", id, newData: cancelledCharges > 0 ? $"charges_cancelled={cancelledCharges}" : null);
     }
 
     /// <summary>

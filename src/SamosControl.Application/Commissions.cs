@@ -6,10 +6,12 @@ using SamosControl.Integrations;
 namespace SamosControl.Application;
 
 public record CommissionRun(int Created, int Paid, int Failed, int Cancelled);
+public record CommissionAuthorization(int Authorized, int Paid, int Processing, int Failed, bool Automatic);
 
 /// <summary>
 /// Turns paid contract charges into seller commissions and pays them. Idempotent: one commission per charge (unique ChargeId).
-/// Payout is manual by default; with PAYOUT_MODE=efi the Pix is sent through the Efí API (idempotent idEnvio).
+/// Nothing is paid without authorization: a user authorizes it (Comissões / Contas a pagar) and, with PAYOUT_MODE=efi,
+/// the Pix is sent at that moment through the Efí API (idempotent idEnvio); otherwise it is paid manually.
 /// </summary>
 public class CommissionService
 {
@@ -20,9 +22,10 @@ public class CommissionService
     private readonly NotificationService _notify;
     private readonly AuditService _audit;
     private readonly WhatsAppService _wa;
+    private readonly ICurrentUser _user;
 
-    public CommissionService(AppDbContext db, IEfiIntegration efi, SettingsService settings, NotificationService notify, AuditService audit, WhatsAppService wa)
-    { _db = db; _efi = efi; _settings = settings; _notify = notify; _audit = audit; _wa = wa; }
+    public CommissionService(AppDbContext db, IEfiIntegration efi, SettingsService settings, NotificationService notify, AuditService audit, WhatsAppService wa, ICurrentUser user)
+    { _db = db; _efi = efi; _settings = settings; _notify = notify; _audit = audit; _wa = wa; _user = user; }
 
     public bool AutoPayout => string.Equals(_settings.Get(SettingKeys.PayoutMode)?.Trim(), "efi", StringComparison.OrdinalIgnoreCase) && _efi.IsConfigured;
 
@@ -97,7 +100,19 @@ public class CommissionService
             catch (IntegrationException ex) { c.Error = ex.Message.Truncate(300); await _db.SaveChangesAsync(ct); }
         }
 
-        foreach (var c in await _db.Commissions.Include(x => x.Seller).Where(x => x.Status == CommissionStatus.Pendente).OrderBy(x => x.Id).Take(50).ToListAsync(ct))
+        var (p2, f2) = await PayAuthorizedAsync(null, ct);
+        paid += p2; failed += f2;
+        if (failed > 0) await _notify.CreateAsync(NotificationType.Error, NotificationSource.Billing, "Falha no repasse de comissão", $"{failed} repasse(s) precisam de atenção.", "/Payables");
+        return (paid, failed);
+    }
+
+    /// <summary>Sends the Pix of authorized pending commissions (all of them, or only <paramref name="ids"/>).</summary>
+    private async Task<(int Paid, int Failed)> PayAuthorizedAsync(IReadOnlyCollection<int>? ids, CancellationToken ct)
+    {
+        int paid = 0, failed = 0;
+        var q = _db.Commissions.Include(x => x.Seller).Where(x => x.Status == CommissionStatus.Pendente && x.AuthorizedAt != null);
+        if (ids != null) q = q.Where(x => ids.Contains(x.Id));
+        foreach (var c in await q.OrderBy(x => x.Id).Take(50).ToListAsync(ct))
         {
             if (string.IsNullOrWhiteSpace(c.PixKey ?? c.Seller?.PixKey)) { c.Error = "Vendedor sem chave Pix cadastrada."; await _db.SaveChangesAsync(ct); continue; }
             c.PixKey = PixKeyUtil.Normalize(c.Seller?.PixKeyType, c.Seller?.PixKey ?? c.PixKey);
@@ -122,8 +137,25 @@ public class CommissionService
                 await _db.SaveChangesAsync(ct);
             }
         }
-        if (failed > 0) await _notify.CreateAsync(NotificationType.Error, NotificationSource.Billing, "Falha no repasse de comissão", $"{failed} repasse(s) precisam de atenção.", "/Commissions");
         return (paid, failed);
+    }
+
+    /// <summary>
+    /// Authorizes the payout of pending commissions. With automatic payout (Efí) the Pix is sent right away and its status captured;
+    /// in manual mode only the authorization is recorded and the user pays and marks it as paid.
+    /// </summary>
+    public async Task<CommissionAuthorization> AuthorizeAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
+    {
+        var list = await _db.Commissions.Where(x => ids.Contains(x.Id) && x.Status == CommissionStatus.Pendente && x.AuthorizedAt == null).ToListAsync(ct);
+        if (list.Count == 0) return new(0, 0, 0, 0, AutoPayout);
+        foreach (var c in list) { c.AuthorizedAt = DateTime.UtcNow; c.AuthorizedByUserId = _user.UserId; c.Error = null; }
+        await _db.SaveChangesAsync(ct);
+        foreach (var c in list) await _audit.LogAsync("commissions", "authorize", "Commission", c.Id, newData: $"amount={c.Amount}");
+        if (!AutoPayout) return new(list.Count, 0, 0, 0, false);
+        var authorizedIds = list.Select(c => c.Id).ToList();
+        var (paid, failed) = await PayAuthorizedAsync(authorizedIds, ct);
+        var processing = await _db.Commissions.CountAsync(x => authorizedIds.Contains(x.Id) && x.Status == CommissionStatus.EmProcessamento, ct);
+        return new(list.Count, paid, processing, failed, true);
     }
 
     /// <summary>Returns true when the transfer is confirmed (commission paid).</summary>
@@ -154,6 +186,7 @@ public class CommissionService
         var c = await _db.Commissions.Include(x => x.Seller).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new KeyNotFoundException();
         if (c.Status is CommissionStatus.Paga or CommissionStatus.Cancelada) throw new InvalidOperationException("Esta comissão não pode ser marcada como paga.");
         c.Status = CommissionStatus.Paga; c.PaidAt = DateTime.UtcNow; c.PayoutReference = reference?.Trim().Truncate(60); c.Error = null;
+        c.AuthorizedAt ??= DateTime.UtcNow; c.AuthorizedByUserId ??= _user.UserId;
         await _db.SaveChangesAsync(ct);
         await _audit.LogAsync("commissions", "mark_paid", "Commission", id, newData: $"amount={c.Amount}");
         await TellSellerAsync(c);

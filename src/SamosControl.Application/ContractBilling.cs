@@ -94,10 +94,25 @@ public class ContractBillingService
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SemaphoreSlim> Gates = new();
 
+    /// <summary>Contracts that may be billed on demand. Awaiting signature is allowed for manual actions; the daily job still bills only signed ones.</summary>
+    public static bool IsBillable(ContractStatus s) => s is ContractStatus.Assinado or ContractStatus.AguardandoAssinatura;
+
+    /// <summary>Cancels every open (pending/overdue) charge of a contract that is being cancelled. Returns how many were cancelled.</summary>
+    public async Task<int> CancelOpenChargesAsync(int contractId, CancellationToken ct = default)
+    {
+        var open = await _db.Charges.Where(x => x.ContractId == contractId && (x.Status == ChargeStatus.Pendente || x.Status == ChargeStatus.Vencido)).Select(x => x.Id).ToListAsync(ct);
+        var cancelled = 0;
+        foreach (var id in open)
+        {
+            try { await _billing.CancelAsync(id, ct); cancelled++; } catch (Exception ex) when (ex is InvalidOperationException or IntegrationException) { }
+        }
+        return cancelled;
+    }
+
     private async Task<ContractBillingResult> GenerateCoreAsync(int contractId, int monthsAhead, CancellationToken ct)
     {
         var c = await _db.Contracts.FirstOrDefaultAsync(x => x.Id == contractId, ct) ?? throw new KeyNotFoundException();
-        if (c.Status != ContractStatus.Assinado || c.BillingClosed || c.CustomerId is null) return new(0, 0, c.BillingClosed);
+        if (!IsBillable(c.Status) || c.BillingClosed || c.CustomerId is null) return new(0, 0, c.BillingClosed);
         // The schedule must correspond to the signed document: never bill from a contract whose protected content no longer matches its hash.
         if (c.SnapshotJson != null && ContractService.Sha256(c.SnapshotJson) != c.DocumentHash)
         {
@@ -189,7 +204,7 @@ public class ContractBillingService
     public async Task<int> EndBillingAsync(int contractId, CancellationToken ct = default)
     {
         var c = await _db.Contracts.FirstOrDefaultAsync(x => x.Id == contractId, ct) ?? throw new KeyNotFoundException();
-        if (c.Status != ContractStatus.Assinado) throw new InvalidOperationException("Somente contratos assinados possuem cobrança recorrente.");
+        if (!IsBillable(c.Status)) throw new InvalidOperationException("Somente contratos assinados ou aguardando assinatura possuem cobrança recorrente.");
         c.BillingClosed = true;
         var today = DateTime.SpecifyKind(AppTime.Now.Date, DateTimeKind.Utc);
         var future = await _db.Charges.Where(x => x.ContractId == contractId && x.Kind == BillingPlan.Monthly && x.Status == ChargeStatus.Pendente && x.DueDate > today).Select(x => x.Id).ToListAsync(ct);

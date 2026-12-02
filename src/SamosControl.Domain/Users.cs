@@ -62,6 +62,8 @@ public static class Perm
     public const string SellersView = "sellers.view";
     public const string SellersManage = "sellers.manage";
     public const string CommissionsPay = "commissions.pay";
+    public const string PayablesView = "payables.view";
+    public const string PayablesManage = "payables.manage";
     public const string VoiceView = "voice.view";
     public const string VoiceCall = "voice.call";
     public const string VoiceManage = "voice.manage";
@@ -76,7 +78,7 @@ public static class Perm
         DashboardView, CrmView, CrmEdit, CrmDelete, ContractsView, ContractsCreate, ContractsSign, ContractsTemplates, ContractsChangeSeller, ContractsDelete,
         BillingView, BillingCreate, BillingCancel, WhatsAppView, WhatsAppSend, WhatsAppAll, WhatsAppManage, AiUse, AiHistory,
         AutomationView, AutomationManage, MonitoringView, MonitoringManage,
-        UsersManage, RolesManage, AuditView, SettingsManage,         SellersView, SellersManage, CommissionsPay, VoiceView, VoiceCall, VoiceManage,
+        UsersManage, RolesManage, AuditView, SettingsManage,         SellersView, SellersManage, CommissionsPay, PayablesView, PayablesManage, VoiceView, VoiceCall, VoiceManage,
         ProjectsView, ProjectsManage, ImplView, ImplManage, ImplApprove
     };
 
@@ -85,9 +87,9 @@ public static class Perm
         ["ADMIN"] = All,
         ["GESTOR"] = All.Where(p => p is not (UsersManage or RolesManage or SettingsManage or VoiceManage or ContractsChangeSeller or ImplApprove)).ToArray(),
         ["COMERCIAL"] = new[] { DashboardView, CrmView, CrmEdit, ContractsView, ContractsCreate, ContractsSign, WhatsAppView, WhatsAppSend, AiUse, SellersView },
-        ["FINANCEIRO"] = new[] { DashboardView, CrmView, ContractsView, BillingView, BillingCreate, BillingCancel, AiUse, SellersView, CommissionsPay },
+        ["FINANCEIRO"] = new[] { DashboardView, CrmView, ContractsView, BillingView, BillingCreate, BillingCancel, AiUse, SellersView, CommissionsPay, PayablesView, PayablesManage },
         ["SUPORTE"] = new[] { ProjectsView, ImplView, DashboardView, CrmView, CrmEdit, WhatsAppView, WhatsAppSend, MonitoringView },
         ["OPERADOR"] = new[] { DashboardView, CrmView, AutomationView, AutomationManage, MonitoringView, MonitoringManage },
-        ["VISUALIZADOR"] = new[] { ProjectsView, ImplView, DashboardView, CrmView, ContractsView, BillingView, MonitoringView, AutomationView },
+        ["VISUALIZADOR"] = new[] { ProjectsView, ImplView, DashboardView, CrmView, ContractsView, BillingView, PayablesView, MonitoringView, AutomationView },
     };
 }

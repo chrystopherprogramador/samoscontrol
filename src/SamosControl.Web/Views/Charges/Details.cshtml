@@ -23,7 +23,7 @@
 @if (!string.IsNullOrEmpty(Model.PixPayload))
 {
 <div class="col-lg-6"><div class="card"><div class="card-header">PIX</div><div class="card-body text-center">
-    @if (!string.IsNullOrEmpty(Model.PixQrCodeBase64)) { <img src="data:image/png;base64,@Model.PixQrCodeBase64" alt="QR Code PIX" style="max-width:240px" /> }
+    <img src="@PixQr.DataUri(Model.PixPayload)" alt="QR Code PIX" style="max-width:240px" />
     <label class="form-label small mt-2 d-block text-start">Copia e cola</label><textarea class="form-control small" rows="4" readonly data-select="1">@Model.PixPayload</textarea>
 </div></div></div>
 }

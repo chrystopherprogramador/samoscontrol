@@ -78,6 +78,7 @@ public static class DependencyInjection
         s.AddScoped<WorkReportService>(); s.AddScoped<GitHubService>(); s.AddScoped<PortalService>();
         s.AddScoped<VisualIdentityService>(); s.AddScoped<ContractService>();
         s.AddScoped<CommissionService>();
+        s.AddScoped<PayableService>();
         s.AddScoped<BillingService>();
         s.AddScoped<AxisBridgeService>();
         s.AddSingleton<IEmailSender, SmtpEmailSender>();

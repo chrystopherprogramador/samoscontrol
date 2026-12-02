@@ -125,6 +125,59 @@ public class EfiTests
     }
 
     [Fact]
+    public async Task ListBillets_SendsRequiredChargeTypeAndCustomerFilter()
+    {
+        var stub = new Stub(); var efi = new TestEfi(stub, new Settings());
+        await efi.ListBilletsAsync(new DateTime(2030, 1, 1), new DateTime(2030, 3, 31), default, "52998224725");
+        var list = stub.Calls.Single(c => c.Url.Contains("/v1/charges?"));
+        Assert.Contains("charge_type=billet", list.Url);
+        Assert.Contains("begin_date=2030-01-01", list.Url);
+        Assert.Contains("end_date=2030-03-31", list.Url);
+        Assert.Contains("customer_document=52998224725", list.Url);
+    }
+
+    [Fact]
+    public async Task Settle_CallsChargeSettleRoute()
+    {
+        var stub = new Stub(); var efi = new TestEfi(stub, new Settings());
+        await efi.SettleAsync(false, "4321");
+        Assert.Contains(stub.Calls, c => c.Method == HttpMethod.Put && c.Url == "https://cobrancas.api.efipay.com.br/v1/charge/4321/settle");
+    }
+
+    [Fact]
+    public async Task SettleManual_SettlesAtGatewayFirst_AndKeepsChargeOpenWhenGatewayRefuses()
+    {
+        var efi = new FakeEfi(); using var h = Host(efi, "efi"); using var sc = h.Scope();
+        var db = sc.ServiceProvider.GetRequiredService<AppDbContext>();
+        var billing = sc.ServiceProvider.GetRequiredService<BillingService>();
+        var cust = await CustomerAsync(db);
+        var a = await billing.CreateChargeAsync(cust, null, "S", 300m, DateTime.UtcNow.Date.AddDays(3), BillingType.Pix, null);
+
+        await billing.SettleManualAsync(a.Id);
+        Assert.Equal(new[] { "tx1" }, efi.Settled);
+        db.ChangeTracker.Clear();
+        var paid = await db.Charges.SingleAsync(c => c.Id == a.Id);
+        Assert.Equal((ChargeStatus.Pago, (decimal?)300m), (paid.Status, paid.PaidAmount));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => billing.SettleManualAsync(a.Id));
+
+        var b = await billing.CreateChargeAsync(cust, null, "S", 300m, DateTime.UtcNow.Date.AddDays(3), BillingType.Pix, null);
+        efi.SettleFails = true;
+        await Assert.ThrowsAsync<IntegrationException>(() => billing.SettleManualAsync(b.Id));
+        db.ChangeTracker.Clear();
+        Assert.Equal(ChargeStatus.Pendente, (await db.Charges.SingleAsync(c => c.Id == b.Id)).Status);
+    }
+
+    [Fact]
+    public void PixQr_RendersPngFromPayload()
+    {
+        Assert.Null(PixQr.DataUri(" "));
+        var uri = PixQr.DataUri("00020101021226940014BR.GOV.BCB.PIX2572qrcodespix.sejaefi.com.br/bolix/v2/cobv/abc6304CFF")!;
+        Assert.StartsWith("data:image/png;base64,", uri);
+        var png = Convert.FromBase64String(uri["data:image/png;base64,".Length..]);
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, png[..4]);
+    }
+
+    [Fact]
     public void StatusMapping_AndErrorMessage()
     {
         Assert.Equal("PENDING", EfiIntegration.MapPixStatus("ATIVA"));
@@ -146,8 +199,13 @@ public class EfiTests
         public Task<EfiCharge> GetAsync(bool pix, string id, CancellationToken ct = default)
             => Task.FromResult(new EfiCharge(id, Status, null, null, null, Status == "RECEIVED" ? 100m : null, Status == "RECEIVED" ? DateTime.UtcNow : null));
         public Task<bool> CancelAsync(bool pix, string id, CancellationToken ct = default) => Task.FromResult(true);
+        public List<string> Settled { get; } = new();
+        public bool SettleFails { get; set; }
+        public Task SettleAsync(bool pix, string id, CancellationToken ct = default)
+        { if (SettleFails) throw new IntegrationException("recusado"); Settled.Add(id); return Task.CompletedTask; }
         public List<EfiListedBillet> Listed { get; } = new();
-        public Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default) => Task.FromResult(Listed);
+        public Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default, string? customerDocument = null) { LastListQueryDocument = customerDocument; return Task.FromResult(Listed); }
+        public string? LastListQueryDocument;
         public List<(string Id, decimal Value, string Key)> Sent { get; } = new();
         public string TransferStatus { get; set; } = "EM_PROCESSAMENTO";
         public Task<EfiPixTransfer> SendPixAsync(string idEnvio, decimal value, string toKey, string? info, CancellationToken ct = default)
@@ -180,6 +238,7 @@ public class EfiTests
         var (imported, left) = await sc.ServiceProvider.GetRequiredService<BillingService>().ImportEfiAsync(cust);
 
         Assert.Equal((2, 0), (imported, left));
+        Assert.Equal("52998224725", efi.LastListQueryDocument);
         var cs = await db.Charges.AsNoTracking().OrderBy(c => c.Sequence).ToListAsync();
         Assert.Equal(new[] { "10", "11" }, cs.Select(c => c.AsaasId).ToArray());
         Assert.All(cs, c => Assert.Equal("EFI", c.Provider));
@@ -270,14 +329,53 @@ public class EfiTests
         await svc.ProcessAsync();
         var c = await db.Commissions.SingleAsync();
         Assert.Equal(10m, c.Amount); // 5% of 200
+        Assert.Equal(CommissionStatus.Pendente, c.Status);
+        Assert.Null(c.AuthorizedAt);
+        Assert.Empty(efi.Sent); // nothing is paid before the user authorizes it
+
+        var auth = await svc.AuthorizeAsync(new[] { c.Id });
+        Assert.Equal((1, 0, 1, 0, true), (auth.Authorized, auth.Paid, auth.Processing, auth.Failed, auth.Automatic));
+        db.ChangeTracker.Clear();
+        c = await db.Commissions.SingleAsync();
         Assert.Equal(CommissionStatus.EmProcessamento, c.Status);
+        Assert.NotNull(c.AuthorizedAt);
         Assert.Single(efi.Sent);
         Assert.Equal(("vend@pix.com", 10m), (efi.Sent[0].Key, efi.Sent[0].Value));
+        Assert.Equal(0, (await svc.AuthorizeAsync(new[] { c.Id })).Authorized);
 
         efi.TransferStatus = "REALIZADO";
         await svc.ProcessAsync();
         db.ChangeTracker.Clear();
         Assert.Equal(CommissionStatus.Paga, (await db.Commissions.SingleAsync()).Status);
+        Assert.Single(efi.Sent);
+    }
+
+    [Fact]
+    public async Task Payables_WaitForAuthorization_PixOnesArePaidByEfi_OthersManually()
+    {
+        var efi = new FakeEfi(); using var h = new TestHost(new() { ["PAYOUT_MODE"] = "efi" },
+            s => { s.AddSingleton<IAsaasIntegration>(new FakeAsaas()); s.AddSingleton<IEfiIntegration>(efi); s.AddSingleton<IEvolutionApiIntegration>(new FakeEvolution()); });
+        using var sc = h.Scope();
+        var db = sc.ServiceProvider.GetRequiredService<AppDbContext>();
+        var svc = sc.ServiceProvider.GetRequiredService<PayableService>();
+        var due = DateTime.UtcNow.Date.AddDays(5);
+        var pix = await svc.CreateAsync(new PayableInput("Aluguel", "Imobiliária", "Aluguel", 1500m, due, "CPF", "529.982.247-25", null, null));
+        var boleto = await svc.CreateAsync(new PayableInput("Energia", "Equatorial", null, 320.5m, due, null, null, "8366000000", null));
+        await Assert.ThrowsAsync<ArgumentException>(() => svc.CreateAsync(new PayableInput("x", null, null, 0m, due, null, null, null, null)));
+
+        Assert.Equal((0, 0), await svc.ProcessAsync());
+        Assert.Empty(efi.Sent); // nothing leaves the account without authorization
+
+        var r = await svc.AuthorizeAsync(new[] { pix.Id, boleto.Id });
+        Assert.Equal((2, 0, 1, 0, 1), (r.Authorized, r.Paid, r.Processing, r.Failed, r.Manual));
+        Assert.Single(efi.Sent);
+        Assert.Equal(("52998224725", 1500m), (efi.Sent[0].Key, efi.Sent[0].Value));
+
+        efi.TransferStatus = "REALIZADO";
+        Assert.Equal((1, 0), await svc.ProcessAsync());
+        await svc.MarkPaidAsync(boleto.Id, "comp-1");
+        db.ChangeTracker.Clear();
+        Assert.All(await db.Payables.ToListAsync(), p => Assert.Equal(PayableStatus.Paga, p.Status));
         Assert.Single(efi.Sent);
     }
 

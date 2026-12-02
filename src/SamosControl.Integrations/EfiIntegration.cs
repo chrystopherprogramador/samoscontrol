@@ -25,8 +25,10 @@ public interface IEfiIntegration
     Task<EfiCharge> CreateAsync(bool pix, EfiDebtor debtor, decimal value, DateTime dueDate, string? description, CancellationToken ct = default);
     Task<EfiCharge> GetAsync(bool pix, string id, CancellationToken ct = default);
     Task<bool> CancelAsync(bool pix, string id, CancellationToken ct = default);
+    /// <summary>Baixa manual (marks the charge as paid at Efí: status "settled").</summary>
+    Task SettleAsync(bool pix, string id, CancellationToken ct = default);
     /// <summary>Boletos issued at Efí between the dates (by creation), with the payer's document and due date, for importing charges the system lost track of.</summary>
-    Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default);
+    Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default, string? customerDocument = null);
 }
 
 public record EfiListedBillet(EfiCharge Charge, decimal Total, DateTime? ExpireAt, string? Document);
@@ -280,12 +282,14 @@ public class EfiIntegration : IEfiIntegration
         return ParseBilletCharge(id, data);
     }
 
-    public async Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    public async Task<List<EfiListedBillet>> ListBilletsAsync(DateTime from, DateTime to, CancellationToken ct = default, string? customerDocument = null)
     {
         var ids = new List<string>();
+        // GET /v1/charges requires charge_type, begin_date and end_date (https://dev.efipay.com.br/docs/api-cobrancas/boleto#retornar-lista-de-cobranças).
+        var docFilter = string.IsNullOrWhiteSpace(customerDocument) ? "" : "&customer_document=" + Uri.EscapeDataString(customerDocument);
         for (var offset = 0; offset < 2000; offset += 100)
         {
-            var q = $"/charges?begin_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}&limit=100&offset={offset}";
+            var q = $"/charges?charge_type=billet&begin_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}{docFilter}&limit=100&offset={offset}";
             var n = await Send(false, HttpMethod.Get, q, null, ct);
             var arr = (n["data"] as JsonArray) ?? (n as JsonArray);
             if (arr is null || arr.Count == 0) break;
@@ -321,6 +325,13 @@ public class EfiIntegration : IEfiIntegration
         }
         await Send(false, HttpMethod.Put, $"/charge/{Uri.EscapeDataString(id)}/cancel", null, ct);
         return true;
+    }
+
+    /// <summary>PUT /v1/charge/{id}/settle (https://dev.efipay.com.br/docs/api-cobrancas/boleto#marcar-como-pago-determinada-transação).</summary>
+    public async Task SettleAsync(bool pix, string id, CancellationToken ct = default)
+    {
+        if (pix) throw new IntegrationException("Cobrança Pix avulsa (cobv) não tem baixa manual na Efí; cancele-a ou aguarde o pagamento.");
+        await Send(false, HttpMethod.Put, $"/charge/{Uri.EscapeDataString(id)}/settle", null, ct);
     }
 
     /// <summary>PUT /v3/gn/pix/{idEnvio} (scope pix.send; idempotent per idEnvio). The payer key is the account Pix key (EFI_PIX_KEY).</summary>

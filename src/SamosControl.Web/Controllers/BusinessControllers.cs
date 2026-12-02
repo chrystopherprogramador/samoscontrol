@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SamosControl.Application;
 using SamosControl.Domain;
@@ -422,12 +422,35 @@ public class ChargesController : AppController
     private readonly WhatsAppService _wa;
     public ChargesController(AppDbContext db, BillingService billing, WhatsAppService wa) { _db = db; _billing = billing; _wa = wa; }
 
-    public async Task<IActionResult> Index(ChargeStatus? status)
+    public const int ListLimit = 300;
+
+    public async Task<IActionResult> Index(ChargeStatus? status, string? q, DateTime? from, DateTime? to, BillingType? type, string? provider, string? kind, bool canceled = false)
     {
-        var q = _db.Charges.Include(c => c.Customer).AsQueryable();
-        if (status.HasValue) q = q.Where(c => c.Status == status);
-        ViewBag.Status = status;
-        return View(await q.OrderByDescending(c => c.Id).Take(300).ToListAsync());
+        var query = _db.Charges.Include(c => c.Customer).AsQueryable();
+        if (status.HasValue) query = query.Where(c => c.Status == status);
+        else if (!canceled) query = query.Where(c => c.Status != ChargeStatus.Cancelado);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            var digits = new string(term.Where(char.IsDigit).ToArray());
+            var like = "%" + term + "%";
+            query = int.TryParse(term, out var id) && digits.Length < 11
+                ? query.Where(c => c.Id == id)
+                : query.Where(c => (c.Customer != null && (EF.Functions.ILike(c.Customer.Name, like) || (digits.Length >= 3 && c.Customer.Document != null && (c.Customer.Document.Contains(digits) || EF.Functions.ILike(c.Customer.Document, like)))))
+                                   || (c.ServiceName != null && EF.Functions.ILike(c.ServiceName, like)));
+        }
+        if (from.HasValue) { var f = DateTime.SpecifyKind(from.Value.Date, DateTimeKind.Utc); query = query.Where(c => c.DueDate >= f); }
+        if (to.HasValue) { var t = DateTime.SpecifyKind(to.Value.Date.AddDays(1), DateTimeKind.Utc); query = query.Where(c => c.DueDate < t); }
+        if (type.HasValue) query = query.Where(c => c.BillingType == type);
+        if (!string.IsNullOrWhiteSpace(provider)) query = query.Where(c => c.Provider == provider);
+        if (!string.IsNullOrWhiteSpace(kind)) query = query.Where(c => c.Kind == kind);
+
+        ViewBag.Status = status; ViewBag.Q = q; ViewBag.From = from; ViewBag.To = to; ViewBag.Type = type; ViewBag.Provider = provider; ViewBag.Kind = kind; ViewBag.Canceled = canceled;
+        ViewBag.Total = await query.CountAsync();
+        ViewBag.TotalAmount = await query.SumAsync(c => (decimal?)c.Amount) ?? 0m;
+        ViewBag.Providers = await _db.Charges.Select(c => c.Provider).Distinct().OrderBy(p => p).ToListAsync();
+        ViewBag.Kinds = await _db.Charges.Select(c => c.Kind).Distinct().OrderBy(k => k).ToListAsync();
+        return View(await query.OrderByDescending(c => c.Id).Take(ListLimit).ToListAsync());
     }
 
     [RequirePermission(Perm.BillingCreate)]
@@ -481,6 +504,35 @@ public class ChargesController : AppController
         catch (Exception ex) when (ex is IntegrationException or InvalidOperationException) { FlashFail("Não foi possível cancelar: " + ex.Message); }
         return RedirectToAction(nameof(Details), new { id });
     }
+
+    [HttpPost, RequirePermission(Perm.BillingCancel)]
+    public async Task<IActionResult> Bulk(List<int>? ids, string op, string? back, CancellationToken ct)
+    {
+        ids = (ids ?? new()).Distinct().ToList();
+        if (ids.Count == 0) { FlashWarn("Selecione ao menos uma cobrança."); return BackToList(back); }
+        if (op is not ("baixar" or "cancelar")) return BadRequest();
+        int ok = 0; var errors = new List<string>();
+        foreach (var id in ids)
+        {
+            try
+            {
+                if (op == "baixar") await _billing.SettleManualAsync(id, ct); else await _billing.CancelAsync(id, ct);
+                ok++;
+            }
+            catch (Exception ex) when (ex is IntegrationException or InvalidOperationException or KeyNotFoundException or NotConfiguredException)
+            {
+                _db.ChangeTracker.Clear();
+                errors.Add($"#{id}: {ex.Message.Truncate(150)}");
+            }
+        }
+        var verb = op == "baixar" ? "baixada(s) como paga(s)" : "cancelada(s)";
+        var msg = $"{ok} cobrança(s) {verb} no sistema e no banco." + (errors.Count > 0 ? $" {errors.Count} falharam: " + string.Join("; ", errors.Take(10)) + (errors.Count > 10 ? "…" : "") : "");
+        if (errors.Count > 0) FlashWarn(msg); else Flash(msg);
+        return BackToList(back);
+    }
+
+    private IActionResult BackToList(string? query) =>
+        Redirect(Url.Action(nameof(Index))! + (query != null && query.StartsWith('?') && !query.Contains('#') ? query : ""));
 
     [HttpPost, RequirePermission(Perm.BillingCancel)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)

@@ -18,6 +18,8 @@ public interface IAsaasIntegration
     Task<AsaasPix> GetPixQrCodeAsync(string paymentId, CancellationToken ct = default);
     Task<AsaasPayment> GetPaymentAsync(string paymentId, CancellationToken ct = default);
     Task<bool> CancelPaymentAsync(string paymentId, CancellationToken ct = default);
+    /// <summary>Baixa manual: POST /payments/{id}/receiveInCash.</summary>
+    Task ReceiveInCashAsync(string paymentId, DateTime paymentDate, decimal value, CancellationToken ct = default);
 }
 
 /// <summary>Asaas API v3 (https://docs.asaas.com). Auth header: access_token.</summary>
@@ -106,6 +108,13 @@ public class AsaasIntegration : IAsaasIntegration
         var c = Client();
         var n = await Send(() => c.DeleteAsync($"payments/{Uri.EscapeDataString(paymentId)}", ct));
         return n["deleted"]?.GetValue<bool>() ?? false;
+    }
+
+    public async Task ReceiveInCashAsync(string paymentId, DateTime paymentDate, decimal value, CancellationToken ct = default)
+    {
+        var c = Client();
+        var body = new { paymentDate = paymentDate.ToString("yyyy-MM-dd"), value, notifyCustomer = false };
+        await Send(() => c.PostAsJsonAsync($"payments/{Uri.EscapeDataString(paymentId)}/receiveInCash", body, Json.Opts, ct));
     }
 
     public static AsaasPayment ToPayment(JsonNode n) => new(
