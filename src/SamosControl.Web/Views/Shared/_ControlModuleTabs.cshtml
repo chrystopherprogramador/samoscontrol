@@ -1,0 +1,53 @@
+@{
+    var controller = ViewContext.RouteData.Values["controller"] as string;
+    var action = ViewContext.RouteData.Values["action"] as string;
+    string Selected(string c, string a = "Index") => c == controller && a == action ? "is-active" : "";
+}
+@if (controller is "Leads" or "Customers" or "Sellers" or "Map")
+{
+    <nav class="control-tabs mb-3" aria-label="Comercial">
+        @if (Perms.Has(Perm.CrmView))
+        {
+            <a asp-controller="Leads" asp-action="Pipeline" class="@Selected("Leads", "Pipeline")">Pipeline</a>
+            <a asp-controller="Leads" asp-action="Index" class="@Selected("Leads")">Leads</a>
+            <a asp-controller="Customers" asp-action="Index" class="@Selected("Customers")">Clientes</a>
+            <a asp-controller="Map" asp-action="Index" class="@Selected("Map")">Mapa</a>
+        }
+        @if (Perms.Has(Perm.SellersView)) { <a asp-controller="Sellers" asp-action="Index" class="@Selected("Sellers")">Vendedores</a> }
+    </nav>
+}
+else if (controller is "Charges" or "Payables" or "Commissions")
+{
+    <nav class="control-tabs mb-3" aria-label="Financeiro">
+        @if (Perms.Has(Perm.BillingView)) { <a asp-controller="Charges" asp-action="Index" class="@Selected("Charges")">A receber</a> }
+        @if (Perms.Has(Perm.PayablesView)) { <a asp-controller="Payables" asp-action="Index" class="@Selected("Payables")">A pagar</a> }
+        @if (Perms.Has(Perm.SellersView)) { <a asp-controller="Commissions" asp-action="Index" class="@Selected("Commissions")">Comissões</a> }
+    </nav>
+}
+else if (controller is "Contracts" or "Templates" or "Products")
+{
+    <nav class="control-tabs mb-3" aria-label="Contratos">
+        <a asp-controller="Contracts" asp-action="Index" class="@Selected("Contracts")">Contratos</a>
+        <a asp-controller="Templates" asp-action="Index" class="@Selected("Templates")">Modelos</a>
+        <a asp-controller="Products" asp-action="Index" class="@Selected("Products")">Produtos e serviços</a>
+    </nav>
+}
+else if (controller is "WhatsApp" or "Assistant" or "Voice")
+{
+    <nav class="control-tabs mb-3" aria-label="Atendimento">
+        @if (Perms.Has(Perm.WhatsAppView)) { <a asp-controller="WhatsApp" asp-action="Index" class="@Selected("WhatsApp")">Conversas</a> }
+        @if (Perms.Has(Perm.AiUse)) { <a asp-controller="Assistant" asp-action="Index" class="@Selected("Assistant")">Assistente</a> }
+        @if (Perms.Has(Perm.VoiceView)) { <a asp-controller="Voice" asp-action="Index" class="@Selected("Voice")">Ligações</a> }
+    </nav>
+}
+else if (controller is "Users" or "Roles" or "Audit" or "Automation" or "Settings" or "Monitoring")
+{
+    <nav class="control-tabs mb-3" aria-label="Administração">
+        @if (Perms.Has(Perm.UsersManage)) { <a asp-controller="Users" asp-action="Index" class="@Selected("Users")">Usuários</a> }
+        @if (Perms.Has(Perm.RolesManage)) { <a asp-controller="Roles" asp-action="Index" class="@Selected("Roles")">Perfis</a> }
+        @if (Perms.Has(Perm.AuditView)) { <a asp-controller="Audit" asp-action="Index" class="@Selected("Audit")">Auditoria</a> }
+        @if (Perms.Has(Perm.AutomationView)) { <a asp-controller="Automation" asp-action="Index" class="@Selected("Automation")">Automações</a> }
+        @if (Perms.Has(Perm.MonitoringView)) { <a asp-controller="Monitoring" asp-action="Services" class="@Selected("Monitoring", "Services")">Monitoramento</a> }
+        @if (Perms.Has(Perm.SettingsManage)) { <a asp-controller="Settings" asp-action="Index" class="@Selected("Settings")">Configurações</a> }
+    </nav>
+}

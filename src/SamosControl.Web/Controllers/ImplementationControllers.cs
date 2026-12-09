@@ -38,10 +38,16 @@ public class ImplementationsController : AppController
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    public async Task<IActionResult> Index(ImplementationStatus? status)
+    public async Task<IActionResult> Index(ImplementationStatus? status, string? busca, string? visualizacao)
     {
         var q = _db.Implementations.AsQueryable();
         if (status.HasValue) q = q.Where(i => i.Status == status);
+        if (!string.IsNullOrWhiteSpace(busca))
+        {
+            var term = busca.Trim().ToLowerInvariant();
+            q = q.Where(i => _db.Customers.Any(c => c.Id == i.CustomerId && c.Name.ToLower().Contains(term)) ||
+                _db.WorkProjects.Any(p => p.Id == i.ProjectId && (p.Name.ToLower().Contains(term) || p.Code.ToLower().Contains(term))));
+        }
         var list = await q.OrderByDescending(i => i.CreatedAt).Take(200).ToListAsync();
         var projects = await _db.WorkProjects.Where(p => p.Kind == WorkKind.Implantacao).ToDictionaryAsync(p => p.Id);
         var customers = await _db.Customers.ToDictionaryAsync(c => c.Id, c => c.Name);
@@ -61,6 +67,16 @@ public class ImplementationsController : AppController
             AvgDays = finished.Count == 0 ? (double?)null : Math.Round(finished.Average(i => (i.ActualEnd!.Value - (i.ActualStart ?? i.CreatedAt)).TotalDays), 1)
         };
         ViewBag.Projects = projects; ViewBag.Customers = customers; ViewBag.Progress = progress; ViewBag.Status = status;
+        ViewBag.Busca = busca;
+        ViewBag.ListView = visualizacao == "lista";
+        var projectIds = list.Select(i => i.ProjectId).Distinct().ToArray();
+        ViewBag.Coordinators = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.Name);
+        var upcoming = await _db.WorkTasks.AsNoTracking()
+            .Where(t => projectIds.Contains(t.ProjectId) && !t.IsDismissed && t.Status != WorkStatus.Done && t.Status != WorkStatus.Cancelled)
+            .GroupBy(t => t.ProjectId)
+            .Select(group => group.OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenBy(t => t.Position).ThenBy(t => t.Id).First())
+            .ToListAsync();
+        ViewBag.Upcoming = upcoming.ToDictionary(t => t.ProjectId);
         ViewBag.Templates = await _db.ImplementationTemplates.Where(t => t.IsActive).OrderBy(t => t.Name).ToListAsync();
         ViewBag.Candidates = await _db.Contracts.Where(c => c.Kind == "SERVICO" && c.Status == ContractStatus.Assinado && !_db.Implementations.Any(i => i.ContractId == c.Id))
             .OrderByDescending(c => c.SignedAt).Take(50).ToListAsync();

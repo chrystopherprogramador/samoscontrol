@@ -1,7 +1,7 @@
 @model DashboardData
 @using System.Text.Json
 @{
-    ViewData["Title"] = "Dashboard";
+    ViewData["Title"] = "Início";
     string J(object o) => JsonSerializer.Serialize(o);
     void Kpi(string label, string value, string icon, string? href = null)
     {
@@ -9,6 +9,29 @@
             <div><div class="kpi-label">@label</div><div class="kpi">@value</div></div><i class="bi @icon fs-2 text-primary opacity-50"></i></div></div></div>
     }
 }
+<header class="control-page-head"><h1>Início</h1></header>
+<section aria-labelledby="control-today-title">
+    <h2 class="h6" id="control-today-title">O que precisa de atenção</h2>
+    <div class="control-today">
+        @if (Perms.Has(Perm.ProjectsView))
+        {
+            <a class="card" asp-controller="Projects" asp-action="Agenda"><span class="card-body"><strong>Minhas tarefas</strong><i class="bi bi-chevron-right"></i><small class="text-muted">Ver prazos e pendências</small></span></a>
+        }
+        @if (Perms.Has(Perm.ImplView))
+        {
+            <a class="card" asp-controller="Implementations" asp-action="Index"><span class="card-body"><strong>Carteira de implantações</strong><i class="bi bi-chevron-right"></i><small class="text-muted">Ver próximas ações e go-lives</small></span></a>
+        }
+        @if (Perms.Has(Perm.BillingView))
+        {
+            <a class="card" asp-controller="Charges" asp-action="Index" asp-route-status="Vencido"><span class="card-body"><strong>Cobranças vencidas</strong><i class="bi bi-chevron-right"></i><small class="text-muted">@Model.ChargesOverdue em aberto · @Model.AmountOverdue.Money()</small></span></a>
+        }
+        @if (Perms.Has(Perm.ContractsView))
+        {
+            <a class="card" asp-controller="Contracts" asp-action="Index"><span class="card-body"><strong>Contratos</strong><i class="bi bi-chevron-right"></i><small class="text-muted">@Model.ContractsPending aguardando</small></span></a>
+        }
+    </div>
+</section>
+<details class="control-impl-settings" open><summary class="mb-3">Indicadores e atividade recente</summary>
 <div class="row g-3 mb-3">
     @{ Kpi("Leads hoje", Model.LeadsToday.ToString(), "bi-bullseye");
        Kpi("Leads no mês", Model.LeadsMonth.ToString(), "bi-calendar-month");
@@ -43,3 +66,5 @@
             @if (Model.RecentFailures.Count == 0) { <li class="list-group-item text-muted">Nenhuma falha recente.</li> }
         </ul></div></div>
 </div>
+
+</details>

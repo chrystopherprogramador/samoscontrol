@@ -4,31 +4,81 @@
     var projects = (Dictionary<int, WorkProject>)ViewBag.Projects; var customers = (Dictionary<int, string>)ViewBag.Customers; var prog = (Dictionary<int, decimal>)ViewBag.Progress;
     dynamic k = ViewBag.Kpi; var cands = (List<Contract>)ViewBag.Candidates; var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
-<div class="d-flex justify-content-between mb-3"><h5 class="mb-0">Implantações</h5>
-    @if (Perms.Has(Perm.ImplView)) { <a class="btn btn-outline-secondary btn-sm" asp-action="Templates">Templates de implantação</a> }</div>
-<div class="row g-2 mb-3">
-    <div class="col-6 col-md"><div class="card"><div class="card-body py-2"><div class="small text-muted">Ativas</div><div class="fs-4">@k.Active</div></div></div></div>
-    <div class="col-6 col-md"><div class="card"><div class="card-body py-2"><div class="small text-muted">Concluídas</div><div class="fs-4">@k.Done</div></div></div></div>
-    <div class="col-6 col-md"><div class="card"><div class="card-body py-2"><div class="small text-muted">Go-live atrasado</div><div class="fs-4 text-danger">@k.Late</div></div></div></div>
-    <div class="col-6 col-md"><div class="card"><div class="card-body py-2"><div class="small text-muted">Aguardando cliente</div><div class="fs-4">@k.WaitingClient</div></div></div></div>
-    <div class="col-6 col-md"><div class="card"><div class="card-body py-2"><div class="small text-muted">Aguardando terceiros</div><div class="fs-4">@k.WaitingThird</div></div></div></div>
-    <div class="col-6 col-md"><div class="card"><div class="card-body py-2"><div class="small text-muted">Go-lives em 30 dias</div><div class="fs-4">@k.GoLivesSoon</div></div></div></div>
-    <div class="col-6 col-md"><div class="card"><div class="card-body py-2"><div class="small text-muted">Média (dias)</div><div class="fs-4">@(k.AvgDays == null ? "-" : k.AvgDays.ToString())</div></div></div></div>
-</div>
-<form method="get" class="d-flex gap-2 mb-3"><select name="status" class="form-select" style="max-width:260px"><option value="">Todos os status</option>@foreach (var s in Enum.GetValues<ImplementationStatus>()) { <option value="@s" selected="@((ImplementationStatus?)ViewBag.Status == s)">@s</option> }</select><button class="btn btn-outline-secondary">Filtrar</button></form>
+@{
+    var listView = (bool)ViewBag.ListView;
+    var coordinators = (Dictionary<int, string>)ViewBag.Coordinators;
+    var upcoming = (Dictionary<int, WorkTask>)ViewBag.Upcoming;
+    var columns = new (string Label, ImplementationStatus[] Statuses)[]
+    {
+        ("Preparação", new[] { ImplementationStatus.Planejada, ImplementationStatus.AguardandoInicio }),
+        ("Execução", new[] { ImplementationStatus.EmAndamento, ImplementationStatus.AguardandoCliente, ImplementationStatus.AguardandoTerceiros, ImplementationStatus.BloqueadaInternamente }),
+        ("Validação", new[] { ImplementationStatus.EmHomologacao, ImplementationStatus.ProntaParaGoLive }),
+        ("Go-live", new[] { ImplementationStatus.EmProducao, ImplementationStatus.OperacaoAssistida, ImplementationStatus.Concluida }),
+        ("Pausadas e canceladas", new[] { ImplementationStatus.Suspensa, ImplementationStatus.Cancelada })
+    };
+}
+<header class="control-page-head">
+    <div><h1>Implantações</h1><p>@k.Active ativas · @k.Late go-lives atrasados · @k.WaitingClient aguardando cliente</p></div>
+    @if (cands.Count > 0 && Perms.Has(Perm.ImplManage)) { <a class="btn btn-primary" href="#nova-implantacao">Nova implantação</a> }
+</header>
+<nav class="control-tabs" aria-label="Visualizações de implantações">
+    <a asp-action="Index" asp-route-status="@ViewBag.Status" asp-route-busca="@ViewBag.Busca" class="@(!listView ? "is-active" : "")">Carteira</a>
+    <a asp-action="Index" asp-route-status="@ViewBag.Status" asp-route-busca="@ViewBag.Busca" asp-route-visualizacao="lista" class="@(listView ? "is-active" : "")">Lista</a>
+    <a asp-action="Templates">Modelos</a>
+</nav>
+<form method="get" class="control-filters">
+    @if (listView) { <input type="hidden" name="visualizacao" value="lista" /> }
+    <input name="busca" type="search" class="form-control" value="@ViewBag.Busca" placeholder="Buscar cliente ou implantação" aria-label="Buscar cliente ou implantação" />
+    <select name="status" aria-label="Status" class="form-select"><option value="">Todos os status</option>@foreach (var s in Enum.GetValues<ImplementationStatus>()) { <option value="@s" selected="@((ImplementationStatus?)ViewBag.Status == s)">@WorkLabels.Implementation(s)</option> }</select>
+    <button class="btn btn-outline-secondary">Filtrar</button>
+</form>
+@if (!listView)
+{
+    <div class="control-board">
+    @foreach (var column in columns)
+    {
+        var items = Model.Where(i => column.Statuses.Contains(i.Status)).ToList();
+        if (column.Statuses.Contains(ImplementationStatus.Suspensa) && items.Count == 0) { continue; }
+        <section class="control-lane">
+            <header><h2>@column.Label</h2><span>@items.Count</span></header>
+            @foreach (var i in items)
+            {
+                projects.TryGetValue(i.ProjectId, out var project);
+                upcoming.TryGetValue(i.ProjectId, out var task);
+                var ownerId = i.CoordinatorId ?? project?.OwnerId;
+                var owner = ownerId.HasValue ? coordinators.GetValueOrDefault(ownerId.Value) : null;
+                var client = i.CustomerId.HasValue ? customers.GetValueOrDefault(i.CustomerId.Value) : null;
+                <a asp-action="Details" asp-route-id="@i.Id" class="control-impl-card">
+                    <strong>@(client ?? project?.Name ?? $"Implantação #{i.Id}")</strong>
+                    @if (client != null && project != null && project.Name != client) { <span>@project.Name</span> }
+                    <span class="control-status">@WorkLabels.Implementation(i.Status)</span>
+                    <span><i class="bi bi-person"></i> @(owner ?? "Sem responsável")</span>
+                    @if (task != null) { <span><i class="bi bi-check2-square"></i> @task.Title @if (task.DueDate.HasValue) { <text>· @task.DueDate.Value.ToString("dd/MM")</text> }</span> }
+                    @if (i.PlannedGoLive.HasValue) { <span><i class="bi bi-calendar3"></i> Go-live @i.PlannedGoLive.Value.ToString("dd/MM")</span> }
+                    <progress value="@prog[i.Id].ToString("0", inv)" max="100" aria-label="Progresso"></progress>
+                </a>
+            }
+            @if (items.Count == 0) { <p class="text-muted small m-2">Sem implantações.</p> }
+        </section>
+    }
+    </div>
+}
+else
+{
 <div class="card mb-3"><div class="table-responsive"><table class="table table-hover mb-0 align-middle"><thead><tr><th>Código</th><th>Cliente</th><th>Status</th><th>Go-live previsto</th><th style="width:160px">Progresso</th></tr></thead><tbody>
 @foreach (var i in Model)
 {
     var pr = projects.TryGetValue(i.ProjectId, out var pp) ? pp : null;
-    <tr><td><a asp-action="Details" asp-route-id="@i.Id" class="fw-semibold text-decoration-none">@(pr?.Code ?? "#" + i.Id)</a></td><td>@(i.CustomerId.HasValue && customers.TryGetValue(i.CustomerId.Value, out var cn) ? cn : pr?.Name)</td><td>@i.Status</td>
+    <tr><td><a asp-action="Details" asp-route-id="@i.Id" class="fw-semibold text-decoration-none">@(pr?.Code ?? "#" + i.Id)</a></td><td>@(i.CustomerId.HasValue && customers.TryGetValue(i.CustomerId.Value, out var cn) ? cn : pr?.Name)</td><td>@WorkLabels.Implementation(i.Status)</td>
         <td class="small">@(i.PlannedGoLive?.ToLocalTime().ToString("dd/MM/yyyy") ?? "-")</td>
         <td><div class="progress" style="height:8px"><div class="progress-bar" style="width:@(prog[i.Id].ToString("0", inv))%"></div></div><span class="small">@prog[i.Id]%</span></td></tr>
 }
 @if (Model.Count == 0) { <tr><td colspan="5" class="text-center text-muted py-4">Nenhuma implantação.</td></tr> }
 </tbody></table></div></div>
+}
 @if (cands.Count > 0 && Perms.Has(Perm.ImplManage))
 {
-    <div class="card"><div class="card-header">Contratos de serviço assinados sem implantação</div><div class="table-responsive"><table class="table mb-0 align-middle"><tbody>
+    <div class="card mt-3" id="nova-implantacao"><div class="card-header">Contratos de serviço assinados sem implantação</div><div class="table-responsive"><table class="table mb-0 align-middle"><tbody>
     @foreach (var c in cands)
     {
         <tr><td>@c.Title</td><td class="small">@(c.SignedAt?.ToLocalTime().ToString("dd/MM/yyyy"))</td>

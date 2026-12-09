@@ -1,10 +1,11 @@
 @model List<Lead>
 @{ ViewData["Title"] = "Pipeline"; }
-<div class="pipeline">
+<header class="control-page-head"><h1>Pipeline comercial</h1></header>
+<div class="pipeline control-board">
 @foreach (var st in Enum.GetValues<LeadStatus>())
 {
     var items = Model.Where(l => l.Status == st).ToList();
-    <div class="col-st"><div class="card h-100"><div class="card-header d-flex justify-content-between"><strong>@st</strong><span class="badge @ViewHelpers.Badge(st.ToString())">@items.Count</span></div>
+    <div class="col-st control-lane"><header><h2>@(st == LeadStatus.Negociacao ? "Negociação" : st.ToString())</h2><span>@items.Count</span></header>
     <div class="card-body p-2" style="max-height:70vh;overflow-y:auto">
     @foreach (var l in items.Take(40))
     {
@@ -20,6 +21,6 @@
         </div></div>
     }
     @if (items.Count > 40) { <div class="small text-muted text-center">+ @(items.Count - 40) ...</div> }
-    </div></div></div>
+    </div></div>
 }
 </div>

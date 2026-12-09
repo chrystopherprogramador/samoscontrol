@@ -1,4 +1,4 @@
-﻿@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
     string Active(string c) => string.Equals((string?)ViewContext.RouteData.Values["controller"], c, StringComparison.OrdinalIgnoreCase) ? "active" : "";
     string Title = ViewData["Title"] as string ?? "SAMOS CONTROL";
@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/samos-axis.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/samos-v2.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/control-workspace.css" asp-append-version="true" />
     <script src="~/js/shell.js" asp-append-version="true"></script>
 </head>
 <body class="axis-app">
@@ -29,26 +30,29 @@
             <span class="axis-side-wordmark">SAMOS</span><span class="axis-side-sub">CONTROL</span>
         </a>
         <nav class="d-flex flex-column">
-            @if (Perms.Has(Perm.DashboardView)) { <a class="axis-side-item @Active("Home")" href="/"><i class="bi bi-speedometer2"></i> Dashboard</a> }
+            @if (Perms.Has(Perm.DashboardView)) { <a class="axis-side-item @Active("Home")" href="/"><i class="bi bi-speedometer2"></i> Início</a> }
             @if (Perms.Has(Perm.CrmView))
             {
-                <div class="axis-side-title">CRM</div>
+                <details class="control-nav-group" open="@(Active("Leads") == "active" || Active("Customers") == "active" || Active("Map") == "active")">
+                    <summary><i class="bi bi-graph-up"></i> Comercial <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item @Active("Leads")" asp-controller="Leads" asp-action="Index"><i class="bi bi-bullseye"></i> Leads</a>
                 <a class="axis-side-item @Active("Customers")" asp-controller="Customers" asp-action="Index"><i class="bi bi-people"></i> Clientes</a>
                 <a class="axis-side-item" asp-controller="Leads" asp-action="Pipeline"><i class="bi bi-kanban"></i> Pipeline</a>
                 <a class="axis-side-item @Active("Map")" asp-controller="Map" asp-action="Index"><i class="bi bi-globe-americas"></i> Mapa de leads</a>
+                </details>
             }
             @if (Perms.Has(Perm.ContractsView))
             {
-                <div class="axis-side-title">Contratos</div>
+                <details class="control-nav-group" open="@(Active("Contracts") == "active" || Active("Templates") == "active" || Active("Products") == "active")">
+                    <summary><i class="bi bi-file-earmark-text"></i> Contratos <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item @Active("Contracts")" asp-controller="Contracts" asp-action="Index"><i class="bi bi-file-earmark-text"></i> Contratos</a>
                 <a class="axis-side-item @Active("Templates")" asp-controller="Templates" asp-action="Index"><i class="bi bi-file-earmark-code"></i> Modelos</a>
                 <a class="axis-side-item @Active("Products")" asp-controller="Products" asp-action="Index"><i class="bi bi-box-seam"></i> Produtos e serviços</a>
+                </details>
             }
             @if (Perms.Has(Perm.ProjectsView))
             {
-                <div class="axis-side-title">Projetos</div>
-                <a class="axis-side-item @Active("Projects")" asp-controller="Projects" asp-action="Index"><i class="bi bi-kanban"></i> Samos Projects</a>
+                <a class="axis-side-item @Active("Projects")" asp-controller="Projects" asp-action="Index"><i class="bi bi-kanban"></i> Projetos</a>
                 <a class="axis-side-item" asp-controller="Projects" asp-action="Agenda"><i class="bi bi-calendar-check"></i> Minha agenda</a>
                 <a class="axis-side-item" asp-controller="Projects" asp-action="Calendar"><i class="bi bi-calendar3"></i> Calendário</a>
                 <a class="axis-side-item @Active("Wiki")" asp-controller="Wiki" asp-action="Index"><i class="bi bi-journal-text"></i> Wiki</a>
@@ -56,57 +60,72 @@
             }
             @if (Perms.Has(Perm.ImplView))
             {
-                <div class="axis-side-title">Implantações</div>
-                <a class="axis-side-item @Active("Implementations")" asp-controller="Implementations" asp-action="Index"><i class="bi bi-rocket-takeoff"></i> Samos Onboarding</a>
+                <a class="axis-side-item @Active("Implementations")" asp-controller="Implementations" asp-action="Index"><i class="bi bi-rocket-takeoff"></i> Implantações</a>
             }
             @if (Perms.Has(Perm.SellersView))
             {
-                <div class="axis-side-title">Vendedores</div>
+                <details class="control-nav-group" open="@(Active("Sellers") == "active" || Active("Commissions") == "active")">
+                    <summary><i class="bi bi-people"></i> Vendedores <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item @Active("Sellers")" asp-controller="Sellers" asp-action="Index"><i class="bi bi-person-badge"></i> Vendedores</a>
                 <a class="axis-side-item @Active("Commissions")" asp-controller="Commissions" asp-action="Index"><i class="bi bi-cash-stack"></i> Comissões</a>
+                </details>
             }
             @if (Perms.Has(Perm.BillingView) || Perms.Has(Perm.PayablesView))
             {
-                <div class="axis-side-title">Financeiro</div>
+                <details class="control-nav-group" open="@(Active("Charges") == "active" || Active("Payables") == "active")">
+                    <summary><i class="bi bi-cash-stack"></i> Financeiro <i class="bi bi-chevron-down"></i></summary>
                 @if (Perms.Has(Perm.BillingView)) { <a class="axis-side-item @Active("Charges")" asp-controller="Charges" asp-action="Index"><i class="bi bi-cash-coin"></i> Cobranças</a> }
                 @if (Perms.Has(Perm.PayablesView)) { <a class="axis-side-item @Active("Payables")" asp-controller="Payables" asp-action="Index"><i class="bi bi-wallet2"></i> Contas a pagar</a> }
+                </details>
             }
             @if (Perms.Has(Perm.WhatsAppView))
             {
-                <div class="axis-side-title">WhatsApp</div>
+                <details class="control-nav-group" open="@(Active("WhatsApp") == "active")">
+                    <summary><i class="bi bi-chat-dots"></i> Atendimento <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item @Active("WhatsApp")" asp-controller="WhatsApp" asp-action="Index"><i class="bi bi-whatsapp"></i> Conversas <span class="badge bg-success rounded-pill ms-1 d-none" id="waNavBadge"></span></a>
+                </details>
             }
             @if (Perms.Has(Perm.VoiceView))
             {
-                <div class="axis-side-title">Voz</div>
+                <details class="control-nav-group" open="@(Active("Voice") == "active")">
+                    <summary><i class="bi bi-telephone"></i> Ligações <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item @Active("Voice")" asp-controller="Voice" asp-action="Index"><i class="bi bi-telephone"></i> Ligações Roberta</a>
+                </details>
             }
             @if (Perms.Has(Perm.AiUse))
             {
-                <div class="axis-side-title">IA</div>
+                <details class="control-nav-group" open="@(Active("Assistant") == "active")">
+                    <summary><i class="bi bi-robot"></i> Assistente <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item" asp-controller="Assistant" asp-action="Index"><i class="bi bi-robot"></i> Assistente</a>
                 @if (Perms.Has(Perm.AiHistory)) { <a class="axis-side-item" asp-controller="Assistant" asp-action="History"><i class="bi bi-clock-history"></i> Histórico</a> }
+                </details>
             }
             @if (Perms.Has(Perm.AutomationView))
             {
-                <div class="axis-side-title">Automações</div>
+                <details class="control-nav-group" open="@(Active("Automation") == "active")">
+                    <summary><i class="bi bi-gear"></i> Automações <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item @Active("Automation")" asp-controller="Automation" asp-action="Index"><i class="bi bi-gear-wide-connected"></i> Automações</a>
+                </details>
             }
             @if (Perms.Has(Perm.MonitoringView))
             {
-                <div class="axis-side-title">Monitoramento</div>
+                <details class="control-nav-group" open="@(Active("Monitoring") == "active")">
+                    <summary><i class="bi bi-activity"></i> Monitoramento <i class="bi bi-chevron-down"></i></summary>
                 <a class="axis-side-item" asp-controller="Monitoring" asp-action="Servers"><i class="bi bi-hdd-network"></i> Servidores</a>
                 <a class="axis-side-item" asp-controller="Monitoring" asp-action="Services"><i class="bi bi-activity"></i> Serviços</a>
                 <a class="axis-side-item" asp-controller="Monitoring" asp-action="Incidents"><i class="bi bi-exclamation-octagon"></i> Incidentes</a>
+                </details>
             }
             @if (Perms.Has(Perm.UsersManage) || Perms.Has(Perm.RolesManage) || Perms.Has(Perm.AuditView) || Perms.Has(Perm.SettingsManage))
             {
-                <div class="axis-side-title">Administração</div>
+                <details class="control-nav-group" open="@(Active("Users") == "active" || Active("Roles") == "active" || Active("Audit") == "active" || Active("Settings") == "active" || Active("DocumentIdentity") == "active")">
+                    <summary><i class="bi bi-shield-lock"></i> Administração <i class="bi bi-chevron-down"></i></summary>
                 @if (Perms.Has(Perm.UsersManage)) { <a class="axis-side-item @Active("Users")" asp-controller="Users" asp-action="Index"><i class="bi bi-person-gear"></i> Usuários</a> }
                 @if (Perms.Has(Perm.RolesManage)) { <a class="axis-side-item @Active("Roles")" asp-controller="Roles" asp-action="Index"><i class="bi bi-shield-lock"></i> Perfis</a> }
                 @if (Perms.Has(Perm.AuditView)) { <a class="axis-side-item @Active("Audit")" asp-controller="Audit" asp-action="Index"><i class="bi bi-journal-check"></i> Auditoria</a> }
                 @if (Perms.Has(Perm.SettingsManage)) { <a class="axis-side-item @Active("Settings")" asp-controller="Settings" asp-action="Index"><i class="bi bi-sliders"></i> Configurações</a> }
                 @if (Perms.Has(Perm.SettingsManage)) { <a class="axis-side-item @Active("DocumentIdentity")" asp-controller="DocumentIdentity" asp-action="Index"><i class="bi bi-palette"></i> Identidade Visual</a> }
+                </details>
             }
         </nav>
     </aside>
@@ -144,6 +163,7 @@
         </header>
         <main class="axis-main">
             @if (flash is { Length: 2 }) { <div class="alert alert-@flash[0] alert-dismissible fade show">@flash[1]<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div> }
+            <partial name="_ControlModuleTabs" />
             @RenderBody()
         </main>
     </div>

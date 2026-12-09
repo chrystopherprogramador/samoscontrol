@@ -18,12 +18,58 @@
 </div>
 @if (TempData["PortalLink"] is string pl) { <div class="alert alert-info small">Link do portal (válido por tempo limitado, exibido uma única vez): <code>@pl</code></div> }
 <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
-    <div class="flex-grow-1"><div class="small text-muted">@p.Code @(tpl != null ? $"· template {tpl.Name} v{Model.TemplateVersion}" : "")</div><h5 class="mb-0">@p.Name</h5><div class="small text-muted">@cust?.Name</div></div>
-    <div class="text-end"><span class="badge @(h.Level == "Saudável" ? "bg-success" : h.Level == "Atenção" ? "bg-warning text-dark" : "bg-danger")">@h.Level</span> <span class="badge bg-primary">@Model.Status</span>
+    <div class="flex-grow-1"><div class="small text-muted">@p.Code @(tpl != null ? $"· template {tpl.Name} v{Model.TemplateVersion}" : "")</div><h1 class="control-detail-title">@p.Name</h1><div class="small text-muted">@cust?.Name</div></div>
+    <div class="text-end"><span class="badge @(h.Level == "Saudável" ? "bg-success" : h.Level == "Atenção" ? "bg-warning text-dark" : "bg-danger")">@h.Level</span> <span class="badge bg-primary">@WorkLabels.Implementation(Model.Status)</span>
         <div class="small">@h.Progress% concluído · @h.HoursSpent h de @h.HoursEstimated h</div></div>
 </div>
+@{
+    var pendingTasks = tasks.Where(t => !t.IsDismissed && !WorkStatus.IsClosed(t.Status)).ToList();
+    var currentStage = stages.FirstOrDefault(stage => pendingTasks.Any(t => t.StageId == stage.Id));
+    var nextTask = pendingTasks.Where(t => currentStage == null || t.StageId == currentStage.Id)
+        .OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenBy(t => t.Position).FirstOrDefault();
+    var openBlockers = blockers.Where(b => b.ResolvedAt == null).ToList();
+}
+@if (stages.Count > 0)
+{
+    <ol class="control-steps" aria-label="Etapas da implantação">
+    @foreach (var stage in stages)
+    {
+        var active = stage.Id == currentStage?.Id;
+        var items = tasks.Where(t => t.StageId == stage.Id && !t.IsDismissed && t.Status != WorkStatus.Cancelled).ToList();
+        var done = items.Count > 0 && items.All(t => t.Status == WorkStatus.Done);
+        <li class="@(done ? "is-complete" : active ? "is-current" : "")" aria-current="@(active ? "step" : null)">
+            <a href="#etapa-@stage.Id"><i class="bi @(done ? "bi-check-circle-fill" : "bi-circle")"></i> @stage.Name</a>
+            <small>@(done ? "Concluída" : active ? "Etapa atual" : "Pendente")</small>
+        </li>
+    }
+    </ol>
+}
+<div class="control-impl-overview">
+    <section class="card"><div class="card-body">
+        <h2 class="h6">Próxima ação</h2>
+        @if (nextTask != null)
+        {
+            <a asp-controller="Projects" asp-action="Task" asp-route-id="@nextTask.Id"><strong>@nextTask.Title</strong></a>
+            <div class="small text-muted">Prazo: @(nextTask.DueDate?.ToString("dd/MM/yyyy") ?? "Sem prazo")</div>
+        }
+        else { <p class="mb-0 text-muted">Nenhuma tarefa em aberto.</p> }
+    </div></section>
+    <section class="card"><div class="card-body">
+        <h2 class="h6">Bloqueios abertos <span class="control-status">@openBlockers.Count</span></h2>
+        @if (openBlockers.Count == 0) { <p class="mb-0 text-muted">Nenhum bloqueio aberto.</p> }
+        @if (openBlockers.Count > 0)
+        {
+            <p>@openBlockers[0].Reason</p>
+            <a href="#bloqueios">Ver bloqueios</a>
+        }
+    </div></section>
+</div>
+<nav class="control-tabs mb-3" aria-label="Detalhes da implantação">
+    <a href="#tarefas">Tarefas</a><a href="#bloqueios">Bloqueios</a><a href="#entrega">Go-live</a>
+</nav>
 @if (Model.PendingApproval) { <div class="alert alert-warning">Aguardando aprovação administrativa.</div> }
-<div class="row g-3 mb-3">
+<details class="control-impl-settings mb-3" id="entrega"><summary>Condições comerciais, prazos e go-live</summary>
+<div class="row g-3 mt-1">
     <div class="col-lg-4"><div class="card h-100"><div class="card-header">Condições comerciais (contrato assinado — somente leitura)</div><div class="card-body small">
         @if (fin == null) { <span class="text-muted">Implantação manual, sem contrato vinculado.</span> }
         else
@@ -54,22 +100,23 @@
                 <div class="small text-muted">O go-live não gera nem antecipa cobranças; vale o contrato assinado.</div>
             }
         }</div></div></div>
-</div>
-<div class="card mb-3"><div class="card-header">Etapas e atividades</div><div class="card-body">
+</div></details>
+<div class="card mb-3" id="tarefas"><div class="card-header">Etapas e atividades</div><div class="card-body">
 @foreach (var s in stages)
 {
     var st = tasks.Where(t => t.StageId == s.Id).ToList(); var applicable = st.Where(t => !t.IsDismissed && t.Status != WorkStatus.Cancelled).ToList();
-    <div class="mb-3"><div class="fw-semibold">@s.Name <span class="small text-muted">@applicable.Count(t => t.Status == WorkStatus.Done)/@applicable.Count</span></div>
+    <div class="mb-3" id="etapa-@s.Id"><div class="fw-semibold">@s.Name <span class="small text-muted">@applicable.Count(t => t.Status == WorkStatus.Done)/@applicable.Count</span></div>
     @foreach (var t in st)
     {
         <div class="d-flex gap-2 small border-bottom py-1 @(t.IsDismissed ? "text-muted" : "")"><div style="width:110px">@(t.IsDismissed ? "Dispensada" : t.Status)</div>
             <div class="flex-grow-1"><a asp-controller="Projects" asp-action="Task" asp-route-id="@t.Id" class="text-decoration-none">@t.Title</a>@(t.IsRequired ? "" : " (opcional)")</div>
             <div>@(t.AssigneeId.HasValue && users.TryGetValue(t.AssigneeId.Value, out var an) ? an : "")</div></div>
+        @if (t.DueDate.HasValue) { <small class="d-block ps-2 pb-1 text-muted">Prazo @t.DueDate.Value.ToString("dd/MM/yyyy")</small> }
     }</div>
 }
 </div></div>
-<div class="card"><div class="card-header">Bloqueios e pendências</div><div class="card-body">
-    <table class="table table-sm"><thead><tr><th>Categoria</th><th>Motivo</th><th>Início</th><th>Prazo</th><th>Situação</th><th></th></tr></thead><tbody>
+<div class="card" id="bloqueios"><div class="card-header">Bloqueios e pendências</div><div class="card-body">
+    <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Categoria</th><th>Motivo</th><th>Início</th><th>Prazo</th><th>Situação</th><th></th></tr></thead><tbody>
     @foreach (var b in blockers)
     {
         <tr><td>@b.Category</td><td>@b.Reason<div class="small text-muted">@b.Impact</div></td><td class="small">@b.StartedAt.ToLocalTime().ToString("dd/MM/yyyy")</td><td class="small">@(b.ExpectedAt?.ToLocalTime().ToString("dd/MM/yyyy") ?? "-")</td>
@@ -77,7 +124,7 @@
             <td>@if (b.ResolvedAt == null && canManage) { <form method="post" asp-action="ResolveBlocker" class="d-flex gap-1"><input type="hidden" name="id" value="@b.Id" /><input type="hidden" name="implId" value="@Model.Id" /><input name="resolution" class="form-control form-control-sm" placeholder="Resolução" /><button class="btn btn-sm btn-outline-success">Resolver</button></form> }</td></tr>
     }
     @if (blockers.Count == 0) { <tr><td colspan="6" class="text-muted">Nenhum bloqueio.</td></tr> }
-    </tbody></table>
+    </tbody></table></div>
     @if (canManage)
     {
         <form method="post" asp-action="AddBlocker" asp-route-id="@Model.Id" class="row g-2">

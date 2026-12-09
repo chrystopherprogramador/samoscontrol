@@ -6,6 +6,7 @@
     var isAll = (bool)ViewBag.IsAll;
     string P(object o, string n) => o.GetType().GetProperty(n)!.GetValue(o)?.ToString() ?? "";
 }
+<header class="control-page-head"><h1>Central de atendimento</h1></header>
 @if (!(bool)ViewBag.Configured) { <div class="alert alert-warning">Evolution API <strong>não configurada</strong>. Veja <a asp-controller="Settings" asp-action="Index" asp-route-category="evolution">Configurações</a>. O histórico recebido continua visível.</div> }
 <div class="wa" id="wa" data-scope="@scope" data-current="@ViewBag.CurrentId" data-can-send="@(((bool)ViewBag.CanSend).ToString().ToLower())" data-all="@isAll.ToString().ToLower()">
     <div class="wa-list">

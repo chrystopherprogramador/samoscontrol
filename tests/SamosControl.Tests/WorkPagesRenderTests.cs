@@ -93,6 +93,14 @@ public class WorkPagesRenderTests : IClassFixture<WorkWebFactory>
         projectCalendar.EnsureSuccessStatusCode();
         Assert.Contains("Voltar ao quadro", await projectCalendar.Content.ReadAsStringAsync());
 
+        using var board = await c.GetAsync("/Implementations?busca=Implanta");
+        board.EnsureSuccessStatusCode();
+        var boardHtml = await board.Content.ReadAsStringAsync();
+        Assert.Contains("control-impl-card", boardHtml);
+        using var implList = await c.GetAsync("/Implementations?visualizacao=lista");
+        implList.EnsureSuccessStatusCode();
+        Assert.Contains("Go-live previsto", await implList.Content.ReadAsStringAsync());
+
         foreach (var u in urls)
         {
             var r = await c.GetAsync(u);
