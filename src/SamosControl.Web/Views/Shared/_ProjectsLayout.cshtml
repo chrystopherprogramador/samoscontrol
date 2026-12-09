@@ -1,0 +1,58 @@
+@using Microsoft.EntityFrameworkCore
+@inject SamosControl.Infrastructure.AppDbContext Db
+@{
+    var title = ViewData["Title"] as string ?? "Projetos";
+    var action = ViewContext.RouteData.Values["action"] as string;
+    var selected = ViewData["ProjectId"] as int?;
+    var projects = await Db.WorkProjects.AsNoTracking().Where(p => p.Kind == WorkKind.Projeto && !p.IsArchived)
+        .OrderBy(p => p.Name).Select(p => new { p.Id, p.Name }).Take(24).ToListAsync();
+    var flash = (TempData["flash"] as string)?.Split('|', 2);
+}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@title · Samos Projects</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/lib/icons/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="~/css/projects-workspace.css" asp-append-version="true" />
+    <script src="~/js/projects-workspace.js" asp-append-version="true" defer></script>
+</head>
+<body class="sp-app">
+<a href="#sp-content" class="visually-hidden-focusable sp-skip">Ir para o conteúdo</a>
+<aside class="sp-nav">
+    <a asp-controller="Projects" asp-action="Index" class="sp-brand"><span>S</span>Samos Projects</a>
+    <nav aria-label="Navegação de projetos">
+        <a asp-controller="Projects" asp-action="Index" class="@(action == "Index" ? "is-active" : "")"><i class="bi bi-house"></i>Visão geral</a>
+        <a asp-controller="Projects" asp-action="Agenda" class="@(action == "Agenda" ? "is-active" : "")"><i class="bi bi-check2-square"></i>Minhas tarefas</a>
+        <a asp-controller="Projects" asp-action="Calendar" class="@(action == "Calendar" && selected == null ? "is-active" : "")"><i class="bi bi-calendar3"></i>Calendário</a>
+        <div class="sp-nav-label">Projetos</div>
+        @foreach (var p in projects)
+        {
+            <a asp-controller="Projects" asp-action="Details" asp-route-id="@p.Id" class="@(selected == p.Id ? "is-active" : "")"><i class="bi bi-folder2"></i><span>@p.Name</span></a>
+        }
+        <a asp-controller="Projects" asp-action="Workspaces"><i class="bi bi-grid"></i>Workspaces</a>
+    </nav>
+    <a href="/" class="sp-back"><i class="bi bi-arrow-left"></i> Samos Control</a>
+</aside>
+<div class="sp-main">
+    <header class="sp-toolbar">
+        <span><a asp-controller="Projects" asp-action="Index">Projetos</a> <span class="sp-divider">/</span> <strong>@title</strong></span>
+        <form method="get" asp-controller="Projects" asp-action="Index" role="search">
+            <label class="visually-hidden" for="sp-search">Buscar projeto</label>
+            <input class="form-control" id="sp-search" type="search" name="q" placeholder="Buscar projeto…" />
+        </form>
+        @if (Perms.Has(Perm.ProjectsManage))
+        {
+            <a class="btn btn-primary" asp-controller="Projects" asp-action="Index" asp-route-novo="true" data-sp-create-project><i class="bi bi-plus-lg"></i> Novo projeto</a>
+        }
+    </header>
+    <main id="sp-content" class="sp-content">
+        @if (flash?.Length == 2) { <div class="alert alert-@flash[0]" role="status">@flash[1]</div> }
+        @RenderBody()
+    </main>
+</div>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

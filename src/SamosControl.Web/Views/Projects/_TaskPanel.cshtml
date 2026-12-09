@@ -1,0 +1,66 @@
+@model WorkTask
+@{
+    var users = (Dictionary<int, string>)ViewBag.Users;
+    var checks = (List<WorkChecklistItem>)ViewBag.Checklist;
+    var comments = (List<WorkComment>)ViewBag.Comments;
+    var canManage = Perms.Has(Perm.ProjectsManage) || Perms.Has(Perm.ImplManage);
+    var flash = (TempData["flash"] as string)?.Split('|', 2);
+}
+<div data-sp-fragment>
+    @if (flash?.Length == 2) { <div class="alert alert-@flash[0]" role="status">@flash[1]</div> }
+    <h2 class="sp-drawer-title">@Model.Title</h2>
+    <a asp-action="Task" asp-route-id="@Model.Id">Abrir tarefa completa <i class="bi bi-arrow-up-right"></i></a>
+    <form method="post" asp-action="UpdateTask" asp-route-id="@Model.Id" class="sp-panel-fields">
+        <input type="hidden" name="version" value="@Model.Version" />
+        <input type="hidden" name="title" value="@Model.Title" />
+        <input type="hidden" name="start" value="@Model.StartDate?.ToString("yyyy-MM-dd")" />
+        <input type="hidden" name="priority" value="@Model.Priority" />
+        <input type="hidden" name="estimatedHours" value="@Model.EstimatedHours.ToString(System.Globalization.CultureInfo.CurrentCulture)" />
+        <input type="hidden" name="acceptance" value="@Model.AcceptanceCriteria" />
+        <fieldset disabled="@(!canManage)">
+            <label>Responsável<select class="form-select" name="assigneeId"><option value="">Sem responsável</option>
+                @if (Model.AssigneeId.HasValue && !users.ContainsKey(Model.AssigneeId.Value)) { <option value="@Model.AssigneeId" selected>Responsável inativo</option> }
+                @foreach (var u in users) { <option value="@u.Key" selected="@(Model.AssigneeId == u.Key)">@u.Value</option> }
+            </select></label>
+            <label>Prazo<input type="date" name="due" value="@Model.DueDate?.ToString("yyyy-MM-dd")" class="form-control" /></label>
+            <label>Descrição<textarea name="description" class="form-control" rows="3" maxlength="8000">@Model.Description</textarea></label>
+            @if (canManage) { <button class="btn btn-primary">Salvar detalhes</button> }
+        </fieldset>
+    </form>
+    <section class="sp-panel-section">
+        <h3>Status</h3>
+        @if (canManage && !Model.IsDismissed)
+        {
+            <form method="post" asp-action="Move" class="sp-panel-fields">
+                <input type="hidden" name="id" value="@Model.Id" />
+                <input type="hidden" name="version" value="@Model.Version" />
+                <select name="status" class="form-select" aria-label="Status" data-sp-status-select>
+                    @foreach (var status in (IReadOnlyList<string>)ViewBag.Statuses) { <option value="@status" selected="@(status == Model.Status)">@status</option> }
+                </select>
+                <input name="reason" class="form-control" maxlength="500" placeholder="Motivo do bloqueio" aria-label="Motivo do bloqueio" data-sp-block-reason hidden />
+                <button class="btn btn-outline-primary">Atualizar status</button>
+            </form>
+        }
+        else { <p>@Model.Status</p> }
+    </section>
+    <section class="sp-panel-section">
+        <h3>Checklist <small>@checks.Count(c => c.Done) de @checks.Count</small></h3>
+        @foreach (var c in checks)
+        {
+            <form method="post" asp-action="ToggleCheck" class="sp-check">
+                <input type="hidden" name="itemId" value="@c.Id" />
+                <button type="submit" class="sp-icon-button" disabled="@(!canManage)" aria-label="@(c.Done ? "Reabrir item" : "Concluir item")" aria-pressed="@c.Done.ToString().ToLowerInvariant()"><i class="bi @(c.Done ? "bi-check-square-fill" : "bi-square")"></i></button>
+                <span>@c.Text</span>
+            </form>
+        }
+        @if (canManage) { <form method="post" asp-action="AddCheck" asp-route-id="@Model.Id" class="sp-inline"><input name="text" class="form-control" placeholder="Novo item" aria-label="Novo item" maxlength="300" required /><button class="btn btn-outline-secondary">Adicionar</button></form> }
+    </section>
+    <section class="sp-panel-section">
+        <h3>Comentários</h3>
+        @foreach (var c in comments)
+        {
+            <p class="sp-comment"><strong>@(users.GetValueOrDefault(c.UserId) ?? "Usuário")</strong><span>@c.Text</span></p>
+        }
+        @if (canManage) { <form method="post" asp-action="Comment" asp-route-id="@Model.Id" class="sp-inline"><input name="text" class="form-control" placeholder="Escrever comentário…" aria-label="Comentário" maxlength="4000" required /><button class="btn btn-outline-primary">Enviar</button></form> }
+    </section>
+</div>

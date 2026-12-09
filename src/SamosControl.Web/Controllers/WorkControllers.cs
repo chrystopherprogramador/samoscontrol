@@ -7,6 +7,8 @@ using SamosControl.Web.Infrastructure;
 
 namespace SamosControl.Web.Controllers;
 
+public record ProjectQueueItem(int Id, string Title, string Project, DateTime? DueDate);
+
 public record TaskCard(WorkTask Task, string? Assignee, int SubDone, int SubTotal, int CheckDone, int CheckTotal, bool Overdue);
 
 [RequirePermission(Perm.ProjectsView, Perm.ImplView)]
@@ -31,25 +33,21 @@ public class ProjectsController : AppController
         if (workspaceId.HasValue) projects = projects.Where(p => p.WorkspaceId == workspaceId);
         if (!string.IsNullOrWhiteSpace(q)) projects = projects.Where(p => p.Name.ToLower().Contains(q.ToLower()) || p.Code.ToLower().Contains(q.ToLower()));
         var list = await projects.OrderBy(p => p.Name).Take(200).ToListAsync();
-        var ids = list.Select(p => p.Id).ToList();
-        var open = await _db.WorkTasks.Where(t => ids.Contains(t.ProjectId) && !t.IsDismissed && t.Status != WorkStatus.Done && t.Status != WorkStatus.Cancelled)
-            .GroupBy(t => t.ProjectId).Select(g => new { g.Key, N = g.Count(), Late = g.Count(t => t.DueDate != null && t.DueDate < DateTime.UtcNow) }).ToDictionaryAsync(x => x.Key);
         var progress = new Dictionary<int, decimal>();
-        foreach (var id in ids) progress[id] = await _work.ProgressAsync(id);
-        var now = DateTime.UtcNow;
+        foreach (var project in list) progress[project.Id] = await _work.ProgressAsync(project.Id);
+        var today = DateTime.SpecifyKind(AppTime.ToLocal(DateTime.UtcNow).Date, DateTimeKind.Utc);
+        var mine = await (from t in _db.WorkTasks.AsNoTracking()
+                          join p in _db.WorkProjects.AsNoTracking() on t.ProjectId equals p.Id
+                          where p.Kind == WorkKind.Projeto && !p.IsArchived && t.AssigneeId == UserId &&
+                              !t.IsDismissed && t.Status != WorkStatus.Done && t.Status != WorkStatus.Cancelled
+                          orderby t.DueDate == null, t.DueDate, t.Id
+                          select new ProjectQueueItem(t.Id, t.Title, p.Name, t.DueDate)).Take(10).ToListAsync();
+        ViewBag.MyQueue = mine;
+        ViewBag.Today = today;
         ViewBag.Workspaces = await _db.Workspaces.Where(w => !w.IsArchived).OrderBy(w => w.Position).ToListAsync();
         ViewBag.Meus = meus;
-        ViewBag.Open = open; ViewBag.Progress = progress; ViewBag.WorkspaceId = workspaceId; ViewBag.Q = q;
+        ViewBag.Progress = progress; ViewBag.WorkspaceId = workspaceId; ViewBag.Q = q;
         ViewBag.Users = await _db.Users.Where(u => u.IsActive).OrderBy(u => u.Name).ToListAsync();
-        ViewBag.Kpi = new
-        {
-            Active = await _db.WorkProjects.CountAsync(p => p.Kind == WorkKind.Projeto && !p.IsArchived && p.CompletedAt == null),
-            Done = await _db.WorkProjects.CountAsync(p => p.Kind == WorkKind.Projeto && p.CompletedAt != null),
-            Late = await _db.WorkProjects.CountAsync(p => p.Kind == WorkKind.Projeto && !p.IsArchived && p.CompletedAt == null && p.DueDate < now),
-            OpenTasks = await _db.WorkTasks.CountAsync(t => !t.IsDismissed && t.Status != WorkStatus.Done && t.Status != WorkStatus.Cancelled),
-            LateTasks = await _db.WorkTasks.CountAsync(t => !t.IsDismissed && t.Status != WorkStatus.Done && t.Status != WorkStatus.Cancelled && t.DueDate < now),
-            Blocked = await _db.WorkTasks.CountAsync(t => t.Status == WorkStatus.Blocked)
-        };
         return View(list);
     }
 
@@ -113,11 +111,14 @@ public class ProjectsController : AppController
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    public async Task<IActionResult> Calendar(int? year, int? month)
+    public async Task<IActionResult> Calendar(int? year, int? month, int? projectId)
     {
+        if (year is < 2 or > 9998 || month is < 1 or > 12) return BadRequest();
+        ViewBag.SelectedProject = projectId.HasValue ? await _db.WorkProjects.FindAsync(projectId.Value) : null;
+        if (projectId.HasValue && ViewBag.SelectedProject is null) return NotFound();
         var first = new DateTime(year ?? DateTime.Today.Year, month ?? DateTime.Today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
         var next = first.AddMonths(1);
-        var tasks = await _db.WorkTasks.Where(t => !t.IsDismissed && t.DueDate >= first && t.DueDate < next && t.Status != WorkStatus.Cancelled).OrderBy(t => t.DueDate).Take(1000).ToListAsync();
+        var tasks = await _db.WorkTasks.Where(t => (!projectId.HasValue || t.ProjectId == projectId) && !t.IsDismissed && t.DueDate >= first && t.DueDate < next && t.Status != WorkStatus.Cancelled).OrderBy(t => t.DueDate).Take(1000).ToListAsync();
         ViewBag.Projects = await _db.WorkProjects.ToDictionaryAsync(p => p.Id, p => p.Name);
         ViewBag.Month = first;
         return View(tasks);
@@ -190,8 +191,20 @@ public class ProjectsController : AppController
     }
 
     [HttpPost, RequirePermission(Perm.ProjectsManage, Perm.ImplManage)]
-    public Task<IActionResult> AddTask(int projectId, string title, int? assigneeId, DateTime? due, WorkPriority priority = WorkPriority.Media, decimal estimatedHours = 0, int? parentId = null)
-        => Try(() => _work.AddTaskAsync(projectId, title, parentId, assigneeId, UtcDate(due), priority, estimatedHours), "Atividade criada.");
+    public async Task<IActionResult> AddTask(int projectId, string title, int? assigneeId, DateTime? due, WorkPriority priority = WorkPriority.Media, decimal estimatedHours = 0, int? parentId = null, string? status = null)
+    {
+        if (status != null)
+        {
+            var project = await _db.WorkProjects.FindAsync(projectId);
+            if (project == null) return NotFound();
+            if (status == WorkStatus.Blocked || WorkStatus.IsClosed(status) || !WorkService.StatusesFor(project).Contains(status))
+            {
+                FlashFail("Selecione uma coluna que aceite novas tarefas.");
+                return RedirectToAction(nameof(Details), new { id = projectId });
+            }
+        }
+        return await Try(() => _work.AddTaskAsync(projectId, title, parentId, assigneeId, UtcDate(due), priority, estimatedHours, status: status), "Atividade criada.");
+    }
 
     [HttpPost, RequirePermission(Perm.ProjectsManage, Perm.ImplManage)]
     public async Task<IActionResult> Move(int id, string status, string? reason, int? version)
@@ -206,13 +219,19 @@ public class ProjectsController : AppController
         return Redirect(Request.Headers.Referer.ToString() is { Length: > 0 } r ? r : "/Projects");
     }
 
-    public async Task<IActionResult> Task(int id)
+    public async Task<IActionResult> Task(int id, bool panel = false)
     {
         var t = await _db.WorkTasks.FindAsync(id); if (t == null) return NotFound();
         ViewBag.Project = await _db.WorkProjects.FindAsync(t.ProjectId);
         ViewBag.Users = await _db.Users.Where(u => u.IsActive).ToDictionaryAsync(u => u.Id, u => u.Name);
         ViewBag.Checklist = await _db.WorkChecklistItems.Where(i => i.TaskId == id).OrderBy(i => i.Position).ToListAsync();
         ViewBag.Comments = await _db.WorkComments.Where(c => c.TaskId == id).OrderBy(c => c.CreatedAt).ToListAsync();
+        if (panel)
+        {
+            ViewBag.Statuses = WorkService.StatusesFor((WorkProject?)ViewBag.Project);
+            ViewBag.Blockers = await _work.CompletionBlockersAsync(t);
+            return PartialView("_TaskPanel", t);
+        }
         ViewBag.Time = await _db.WorkTimeEntries.Where(e => e.TaskId == id).OrderByDescending(e => e.Date).ToListAsync();
         ViewBag.History = await _db.WorkHistory.Where(h => h.TaskId == id).OrderByDescending(h => h.At).Take(50).ToListAsync();
         ViewBag.Subs = await _db.WorkTasks.Where(s => s.ParentId == id).ToListAsync();

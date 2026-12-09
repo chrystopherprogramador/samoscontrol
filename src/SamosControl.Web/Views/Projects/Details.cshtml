@@ -1,41 +1,62 @@
 @model WorkProject
 @{
-    ViewData["Title"] = Model.Code + " · " + Model.Name;
+    ViewData["Title"] = Model.Name;
+    ViewData["ProjectId"] = Model.Id;
     var cards = (List<TaskCard>)ViewBag.Cards; var h = (ProjectHealth)ViewBag.Health; var users = (Dictionary<int, string>)ViewBag.Users;
     var risks = (List<WorkRisk>)ViewBag.Risks; string view = ViewBag.View;
     var canManage = Perms.Has(Perm.ProjectsManage);
 }
-<div class="d-flex flex-wrap gap-3 align-items-center mb-3">
-    <div class="flex-grow-1"><div class="small text-muted">@Model.Code · @Model.Priority</div><h5 class="mb-0">@Model.Name</h5><div class="small text-muted">@Model.Objective</div></div>
-    <div class="text-end"><span class="badge @(h.Level == "Saudável" ? "bg-success" : h.Level == "Atenção" ? "bg-warning text-dark" : "bg-danger")">@h.Level</span>
-        <div class="small">@h.Progress% · @h.HoursSpent h de @h.HoursEstimated h · atrasadas @h.Overdue · bloqueadas @h.Blocked</div></div>
+<header class="sp-project-header">
+    <span class="sp-project-icon"><i class="bi bi-folder2-open"></i></span>
+    <div><h1 class="sp-title">@Model.Name</h1>@if (!string.IsNullOrWhiteSpace(Model.Objective)) { <p>@Model.Objective</p> }</div>
+    <span class="sp-project-health">@h.Progress% concluído</span>
+    @if (canManage) { <button type="button" class="btn btn-primary" data-sp-open="sp-add-task"><i class="bi bi-plus-lg"></i> Nova tarefa</button> }
+</header>
+<nav class="sp-tabs" aria-label="Visualizações do projeto">
+    <a asp-action="Details" asp-route-id="@Model.Id" asp-route-view="list" asp-route-assignee="@ViewBag.Assignee" asp-route-priority="@ViewBag.Priority" class="@(view == "list" ? "is-active" : "")"><i class="bi bi-list-ul"></i> Lista</a>
+    <a asp-action="Details" asp-route-id="@Model.Id" asp-route-view="kanban" asp-route-assignee="@ViewBag.Assignee" asp-route-priority="@ViewBag.Priority" class="@(view != "list" ? "is-active" : "")"><i class="bi bi-kanban"></i> Quadro</a>
+    <a asp-action="Calendar" asp-route-projectId="@Model.Id"><i class="bi bi-calendar3"></i> Calendário</a>
+    <a asp-controller="ProjectTools" asp-action="Gantt" asp-route-id="@Model.Id"><i class="bi bi-bar-chart-steps"></i> Cronograma</a>
+</nav>
+<div class="sp-board-toolbar">
+    <form method="get" class="sp-filters">
+        <input type="hidden" name="view" value="@view" />
+        <select name="assignee" class="form-select" aria-label="Responsável"><option value="">Responsável</option>@foreach (var u in users) { <option value="@u.Key" selected="@((string?)ViewBag.Assignee == u.Key.ToString())">@u.Value</option> }</select>
+        <select name="priority" class="form-select" aria-label="Prioridade"><option value="">Prioridade</option>@foreach (var p in Enum.GetValues<WorkPriority>()) { <option value="@p" selected="@((string?)ViewBag.Priority == p.ToString())">@p</option> }</select>
+        <button class="btn btn-outline-secondary">Filtrar</button>
+    </form>
+    <details class="sp-menu">
+        <summary class="btn btn-outline-secondary"><i class="bi bi-three-dots"></i> Projeto</summary>
+        <div>
+            <a asp-controller="ProjectTools" asp-action="Config" asp-route-id="@Model.Id">Configurar</a>
+            <a asp-controller="Meetings" asp-action="Index" asp-route-projectId="@Model.Id">Reuniões</a>
+            <a asp-controller="ProjectTools" asp-action="ExportCsv" asp-route-id="@Model.Id">Exportar CSV</a>
+            @foreach (var sv in (List<WorkSavedView>)ViewBag.SavedViews) { <a href="@(Url.Action("Details", new { id = Model.Id }))?@sv.Query">★ @sv.Name</a> }
+            @if (canManage)
+            {
+                <select form="moveProj" name="workspaceId" class="form-select" aria-label="Workspace"><option value="">Sem workspace</option>@foreach (var w in (List<Workspace>)ViewBag.Workspaces) { <option value="@w.Id" selected="@(Model.WorkspaceId == w.Id)">@w.Name</option> }</select>
+                <button class="btn btn-outline-secondary" form="moveProj">Mover projeto</button>
+                <form method="post" asp-action="ArchiveProject" asp-route-id="@Model.Id"><button class="btn btn-outline-danger">Arquivar projeto</button></form>
+            }
+        </div>
+    </details>
 </div>
-<form method="get" class="d-flex gap-2 mb-3 flex-wrap">
-    <input type="hidden" name="id" value="@Model.Id" />
-    <select name="view" class="form-select" style="max-width:140px"><option value="kanban" selected="@(view == "kanban")">Kanban</option><option value="list" selected="@(view == "list")">Lista</option></select>
-    <select name="assignee" class="form-select" style="max-width:200px"><option value="">Todos os responsáveis</option>@foreach (var u in users) { <option value="@u.Key" selected="@((string?)ViewBag.Assignee == u.Key.ToString())">@u.Value</option> }</select>
-    <select name="priority" class="form-select" style="max-width:160px"><option value="">Qualquer prioridade</option>@foreach (var p in Enum.GetValues<WorkPriority>()) { <option value="@p" selected="@((string?)ViewBag.Priority == p.ToString())">@p</option> }</select>
-    <button class="btn btn-outline-secondary">Aplicar</button>
-    <a class="btn btn-outline-secondary" asp-action="Index">Voltar</a>
-    <a class="btn btn-outline-secondary" asp-controller="ProjectTools" asp-action="Gantt" asp-route-id="@Model.Id">Cronograma</a>
-    <a class="btn btn-outline-secondary" asp-controller="ProjectTools" asp-action="Config" asp-route-id="@Model.Id">Configurar</a>
-    <a class="btn btn-outline-secondary" asp-controller="Meetings" asp-action="Index" asp-route-projectId="@Model.Id">Reuniões</a>
-    <a class="btn btn-outline-secondary" asp-controller="ProjectTools" asp-action="ExportCsv" asp-route-id="@Model.Id">CSV</a>
-    @foreach (var sv in (List<WorkSavedView>)ViewBag.SavedViews) { <a class="btn btn-sm btn-outline-primary" href="@(Url.Action("Details", new { id = Model.Id }))?@sv.Query">★ @sv.Name</a> }
-    @if (Perms.Has(Perm.ProjectsManage)) { <button class="btn btn-outline-secondary" form="moveProj">Mover para…</button><select form="moveProj" name="workspaceId" class="form-select" style="max-width:220px"><option value="">Sem workspace</option>@foreach (var w in (List<Workspace>)ViewBag.Workspaces) { <option value="@w.Id" selected="@(Model.WorkspaceId == w.Id)">@w.Name</option> }</select> }
-</form>
 <form method="post" asp-action="MoveProject" asp-route-id="@Model.Id" id="moveProj"></form>
 @if (canManage)
 {
-    <form method="post" asp-action="AddTask" class="row g-2 mb-3 card card-body flex-row mx-0">
-        <input type="hidden" name="projectId" value="@Model.Id" />
-        <div class="col-md-4"><input name="title" class="form-control" placeholder="Nova atividade…" maxlength="300" required /></div>
-        <div class="col-md-2"><select name="assigneeId" class="form-select"><option value="">Sem responsável</option>@foreach (var u in users) { <option value="@u.Key">@u.Value</option> }</select></div>
-        <div class="col-md-2"><input type="date" name="due" class="form-control" /></div>
-        <div class="col-md-2"><select name="priority" class="form-select">@foreach (var p in Enum.GetValues<WorkPriority>()) { <option value="@p" selected="@(p == WorkPriority.Media)">@p</option> }</select></div>
-        <div class="col-md-1"><input name="estimatedHours" type="number" step="0.5" min="0" class="form-control" placeholder="h" /></div>
-        <div class="col-md-1"><button class="btn btn-primary w-100">Criar</button></div>
-    </form>
+    <dialog class="sp-dialog" id="sp-add-task" aria-labelledby="sp-add-title">
+        <div class="sp-dialog-head"><h2 id="sp-add-title">Nova tarefa</h2><button type="button" class="sp-icon-button" data-sp-close aria-label="Fechar"><i class="bi bi-x-lg"></i></button></div>
+        <form method="post" asp-action="AddTask" class="row g-3">
+            <input type="hidden" name="status" />
+            <input type="hidden" name="projectId" value="@Model.Id" />
+            <label class="col-12">Título<input name="title" class="form-control" maxlength="300" required /></label>
+            <label class="col-sm-6">Responsável<select name="assigneeId" class="form-select"><option value="">Sem responsável</option>@foreach (var u in users) { <option value="@u.Key">@u.Value</option> }</select></label>
+            <label class="col-sm-6">Prazo<input type="date" name="due" class="form-control" /></label>
+            <label class="col-sm-6">Prioridade<select name="priority" class="form-select">@foreach (var p in Enum.GetValues<WorkPriority>()) { <option value="@p" selected="@(p == WorkPriority.Media)">@p</option> }</select></label>
+            <label class="col-sm-6">Estimativa (h)<input name="estimatedHours" type="number" step="0.5" min="0" class="form-control" /></label>
+            <div class="col-12"><button class="btn btn-primary">Criar tarefa</button></div>
+        </form>
+    </dialog>
 }
 @Html.AntiForgeryToken()
 @if (view == "list")
@@ -43,7 +64,7 @@
     <div class="card"><div class="table-responsive"><table class="table table-hover mb-0 align-middle"><thead><tr><th>Atividade</th><th>Status</th><th>Responsável</th><th>Prioridade</th><th>Prazo</th><th>Subtarefas</th><th>Checklist</th></tr></thead><tbody>
     @foreach (var c in cards)
     {
-        <tr><td><a asp-action="Task" asp-route-id="@c.Task.Id" class="text-decoration-none">@c.Task.Title</a></td><td>@c.Task.Status</td><td>@(c.Assignee ?? "-")</td><td>@c.Task.Priority</td>
+        <tr><td><a asp-action="Task" asp-route-id="@c.Task.Id" data-sp-task class="text-decoration-none">@c.Task.Title</a></td><td>@c.Task.Status</td><td>@(c.Assignee ?? "-")</td><td>@c.Task.Priority</td>
             <td class="@(c.Overdue ? "text-danger" : "")">@(c.Task.DueDate?.ToString("dd/MM/yyyy") ?? "-")</td><td>@(c.SubTotal == 0 ? "-" : $"{c.SubDone}/{c.SubTotal}")</td><td>@(c.CheckTotal == 0 ? "-" : $"{c.CheckDone}/{c.CheckTotal}")</td></tr>
     }
     @if (cards.Count == 0) { <tr><td colspan="7" class="text-center text-muted py-4">Nenhuma atividade.</td></tr> }
@@ -51,28 +72,32 @@
 }
 else
 {
-    <div class="d-flex gap-2 overflow-auto pb-2" id="kanban" data-url="@Url.Action("Move")">
+    <div class="sp-board" id="kanban" data-url="@Url.Action("Move")">
     @foreach (var st in (IReadOnlyList<string>)ViewBag.Statuses)
     {
         var col = cards.Where(c => c.Task.Status == st).ToList();
-        <div class="card flex-shrink-0" style="width:260px"><div class="card-header py-1 d-flex justify-content-between"><span class="fw-semibold small">@st</span><span class="badge bg-secondary">@col.Count</span></div>
-            <div class="card-body p-2 kanban-col" data-status="@st" style="min-height:120px">
+        <section class="sp-column @(st == WorkStatus.Done ? "is-done" : st == WorkStatus.InProgress ? "is-progress" : st == WorkStatus.Blocked ? "is-blocked" : "")"><div class="sp-column-head"><h2>@st</h2><span>@col.Count</span></div>
+            <div class="kanban-col" data-status="@st">
             @foreach (var c in col)
             {
-                <div class="border rounded p-2 mb-2 kanban-card" draggable="@(canManage ? "true" : "false")" data-id="@c.Task.Id" data-version="@c.Task.Version">
-                    <a asp-action="Task" asp-route-id="@c.Task.Id" class="text-decoration-none small fw-semibold">@c.Task.Title</a>
+                <div class="sp-task-card kanban-card" draggable="@(canManage ? "true" : "false")" data-id="@c.Task.Id" data-version="@c.Task.Version">
+                    <a asp-action="Task" asp-route-id="@c.Task.Id" data-sp-task class="sp-task-title">@c.Task.Title</a>
                     <div class="small text-muted">@(c.Assignee ?? "sem responsável") · @c.Task.Priority</div>
                     @if (c.Task.DueDate != null) { <div class="small @(c.Overdue ? "text-danger fw-semibold" : "text-muted")">@(c.Overdue ? "Atrasada · " : "")@c.Task.DueDate.Value.ToString("dd/MM/yyyy")</div> }
                     @if (c.Task.Status == WorkStatus.Blocked) { <div class="small text-warning">@c.Task.BlockedReason</div> }
                     @if (c.SubTotal > 0 || c.CheckTotal > 0) { <div class="small text-muted">@(c.SubTotal > 0 ? $"sub {c.SubDone}/{c.SubTotal} " : "")@(c.CheckTotal > 0 ? $"✓ {c.CheckDone}/{c.CheckTotal}" : "")</div> }
                 </div>
             }
-            </div></div>
+            </div>
+            @if (canManage && st != WorkStatus.Blocked && !WorkStatus.IsClosed(st))
+            {
+                <button type="button" class="sp-column-add" data-sp-open="sp-add-task" data-sp-status="@st"><i class="bi bi-plus-lg"></i> Adicionar tarefa</button>
+            }
+        </section>
     }
     </div>
-    <div class="small text-muted">Arraste os cartões entre colunas. Concluir exige dependências, subtarefas e checklist resolvidos; bloquear exige motivo.</div>
 }
-<div class="card mt-3"><div class="card-header">Riscos</div><div class="card-body">
+<details class="sp-surface sp-risks"><summary>Riscos (@risks.Count)</summary><div class="card-body">
     <table class="table table-sm"><thead><tr><th>Risco</th><th>Categoria</th><th>Prob.</th><th>Impacto</th><th>Severidade</th><th>Mitigação</th><th>Situação</th></tr></thead><tbody>
     @foreach (var r in risks)
     {
@@ -90,5 +115,6 @@ else
             <div class="col-md-1"><input name="impact" type="number" min="1" max="5" value="3" class="form-control" /></div>
             <div class="col-md-3"><input name="mitigation" class="form-control" placeholder="Plano de mitigação" /></div>
             <div class="col-md-1"><button class="btn btn-outline-primary w-100">+</button></div></form>
-    }</div></div>
+    }</div></details>
+<partial name="_Drawer" />
 <script src="~/js/kanban.js" asp-append-version="true"></script>

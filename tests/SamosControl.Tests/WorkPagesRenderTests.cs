@@ -83,6 +83,16 @@ public class WorkPagesRenderTests : IClassFixture<WorkWebFactory>
             "/Implementations", $"/Implementations/Details/{implId}", "/Implementations/Templates", $"/Implementations/TemplateEdit/{tplId}",
             "/Wiki", $"/Wiki/Page?slug={wikiSlug}", $"/Wiki/Edit?slug={wikiSlug}", "/Wiki/Edit", "/Meetings", $"/Meetings?implementationId={implId}", $"/Documents?implementationId={implId}",
             $"/ProjectTools/Config/{projId}", $"/ProjectTools/Gantt/{projId}", $"/portal/{portalToken}" };
+        var panel = await c.GetAsync($"/Projects/Task/{taskId}?panel=true");
+        panel.EnsureSuccessStatusCode();
+        var panelHtml = await panel.Content.ReadAsStringAsync();
+        Assert.Contains("data-sp-fragment", panelHtml);
+        Assert.Contains("Atividade A", panelHtml);
+        Assert.DoesNotContain("<html", panelHtml);
+        var projectCalendar = await c.GetAsync($"/Projects/Calendar?projectId={projId}");
+        projectCalendar.EnsureSuccessStatusCode();
+        Assert.Contains("Voltar ao quadro", await projectCalendar.Content.ReadAsStringAsync());
+
         foreach (var u in urls)
         {
             var r = await c.GetAsync(u);

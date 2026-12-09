@@ -2,6 +2,7 @@
 @{
     var p = (WorkProject)ViewBag.Project; var users = (Dictionary<int, string>)ViewBag.Users;
     ViewData["Title"] = Model.Title;
+    ViewData["ProjectId"] = p.Id;
     var checks = (List<WorkChecklistItem>)ViewBag.Checklist; var comments = (List<WorkComment>)ViewBag.Comments; var time = (List<WorkTimeEntry>)ViewBag.Time;
     var history = (List<WorkHistory>)ViewBag.History; var subs = (List<WorkTask>)ViewBag.Subs; dynamic deps = ViewBag.Deps;
     var blockers = (IEnumerable<string>)ViewBag.Blockers; var siblings = (List<WorkTask>)ViewBag.Siblings;

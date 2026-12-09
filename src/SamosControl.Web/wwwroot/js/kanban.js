@@ -17,7 +17,7 @@
         var body = new URLSearchParams({ id: card.dataset.id, status: status, reason: reason, version: card.dataset.version });
         fetch(board.dataset.url, {
             method: 'POST', credentials: 'same-origin',
-            headers: { 'X-Requested-With': 'XMLHttpRequest', 'RequestVerificationToken': token ? token.value : '', 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token ? token.value : '', 'Content-Type': 'application/x-www-form-urlencoded' },
             body: body.toString()
         }).then(function (r) {
             if (r.ok) { window.location.reload(); return; }
