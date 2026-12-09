@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "samos-projects",
+  "version": "1.0.0",
+  "description": "Acompanhe seus projetos e atualize tarefas do Samos Control pelo ChatGPT.",
+  "author": { "name": "Samos Tecnologia" },
+  "homepage": "https://control.websamos.com.br/Projects",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Samos Projects",
+        "shortDescription": "Projetos e tarefas da Samos",
+        "developerName": "Samos Tecnologia",
+        "category": "Productivity",
+        "defaultPrompt": "Mostre os projetos ativos no Samos Projects."
+      }
+    }
+  }
+}

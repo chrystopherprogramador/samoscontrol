@@ -24,9 +24,10 @@ public class ProjectsController : AppController
         return action != null ? RedirectToAction(action, route) : Redirect(Request.Headers.Referer.ToString() is { Length: > 0 } r ? r : "/Projects");
     }
 
-    public async Task<IActionResult> Index(int? workspaceId, string? q)
+    public async Task<IActionResult> Index(int? workspaceId, string? q, bool meus = false)
     {
         var projects = _db.WorkProjects.Where(p => p.Kind == WorkKind.Projeto && !p.IsArchived);
+        if (meus) projects = projects.Where(p => p.OwnerId == UserId);
         if (workspaceId.HasValue) projects = projects.Where(p => p.WorkspaceId == workspaceId);
         if (!string.IsNullOrWhiteSpace(q)) projects = projects.Where(p => p.Name.ToLower().Contains(q.ToLower()) || p.Code.ToLower().Contains(q.ToLower()));
         var list = await projects.OrderBy(p => p.Name).Take(200).ToListAsync();
@@ -37,6 +38,7 @@ public class ProjectsController : AppController
         foreach (var id in ids) progress[id] = await _work.ProgressAsync(id);
         var now = DateTime.UtcNow;
         ViewBag.Workspaces = await _db.Workspaces.Where(w => !w.IsArchived).OrderBy(w => w.Position).ToListAsync();
+        ViewBag.Meus = meus;
         ViewBag.Open = open; ViewBag.Progress = progress; ViewBag.WorkspaceId = workspaceId; ViewBag.Q = q;
         ViewBag.Users = await _db.Users.Where(u => u.IsActive).OrderBy(u => u.Name).ToListAsync();
         ViewBag.Kpi = new

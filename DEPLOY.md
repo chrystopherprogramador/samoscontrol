@@ -45,3 +45,17 @@ Faça backup do banco Postgres **e** do volume `/data`. A pasta `/data/keys` gua
 
 ## Atualização
 Novo deploy do serviço. Migrations rodam sozinhas ao iniciar.
+
+## Samos Projects no ChatGPT
+
+Defina `PROJECTS_CHAT_ENABLED=true` no ambiente do serviço e mantenha `APP_URL`
+com a origem HTTPS pública do Samos Control, sem caminho ou parâmetros.
+Publique a aplicação e aponte o plugin para `APP_URL/mcp/projects` com transporte
+Streamable HTTP e autenticação OAuth.
+
+O vínculo usa o login do Samos Control e pede consentimento na primeira conexão.
+A conta precisa de `projects.view` para consultar e de `projects.manage` para escrever.
+A integração abrange projetos ativos e suas tarefas. Implantações seguem no módulo
+de Onboarding. Os tokens expiram em uma hora. Para invalidar todos os tokens,
+altere `PROJECTS_CHAT_TOKEN_VERSION` e redeploy. O código de autorização é de uso
+único e expira em três minutos. Mantenha uma réplica, como no deploy atual.

@@ -1,0 +1,22 @@
+@model SamosControl.Web.Controllers.ProjectsChatController.Consent
+@{
+    ViewData["Title"] = "Conectar Samos Projects";
+}
+<div class="card mx-auto mt-4" style="max-width:36rem">
+    <div class="card-body p-4">
+        <h1 class="h4">Conectar Samos Projects ao ChatGPT</h1>
+        <p class="text-muted">O ChatGPT poderá consultar seus projetos e tarefas. Se sua conta tiver permissão de edição, ele também poderá criar projetos, adicionar tarefas e alterar seu status.</p>
+        <form method="post" asp-action="Confirm" asp-controller="ProjectsChat" class="d-flex gap-2">
+            <input type="hidden" asp-for="ClientId" />
+            <input type="hidden" asp-for="RedirectUri" />
+            <input type="hidden" asp-for="ResponseType" />
+            <input type="hidden" asp-for="CodeChallenge" />
+            <input type="hidden" asp-for="CodeChallengeMethod" />
+            <input type="hidden" asp-for="Resource" />
+            <input type="hidden" asp-for="Scope" />
+            <input type="hidden" asp-for="State" />
+            <button class="btn btn-outline-secondary" name="approve" value="false">Cancelar</button>
+            <button class="btn btn-primary" name="approve" value="true">Conectar</button>
+        </form>
+    </div>
+</div>

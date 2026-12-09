@@ -5,6 +5,16 @@
     var users = (List<User>)ViewBag.Users;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Samos Projects</h1>
+        <p class="text-muted mb-0">Projetos, prazos e andamento da equipe.</p>
+    </div>
+    @if (Perms.Has(Perm.ProjectsManage))
+    {
+        <a class="btn btn-primary" href="#novo-projeto"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Novo projeto</a>
+    }
+</div>
 <div class="row g-2 mb-3">
     <div class="col-6 col-md-2"><div class="card"><div class="card-body py-2"><div class="small text-muted">Projetos ativos</div><div class="fs-4">@k.Active</div></div></div></div>
     <div class="col-6 col-md-2"><div class="card"><div class="card-body py-2"><div class="small text-muted">Concluídos</div><div class="fs-4">@k.Done</div></div></div></div>
@@ -17,6 +27,10 @@
     <select name="workspaceId" class="form-select" style="max-width:260px"><option value="">Todos os workspaces</option>
         @foreach (var g in ws.GroupBy(w => w.Department)) { <optgroup label="@g.Key">@foreach (var w in g) { <option value="@w.Id" selected="@((int?)ViewBag.WorkspaceId == w.Id)">@w.Name</option> }</optgroup> }</select>
     <input name="q" value="@ViewBag.Q" class="form-control" style="max-width:260px" placeholder="Buscar projeto ou código" />
+    <label class="form-check align-self-center mb-0 me-2">
+        <input class="form-check-input" type="checkbox" name="meus" value="true" checked="@((bool)ViewBag.Meus)" />
+        Meus projetos
+    </label>
     <button class="btn btn-outline-secondary">Filtrar</button>
     <a class="btn btn-outline-secondary" asp-action="Agenda">Minha agenda</a>
     <a class="btn btn-outline-secondary" asp-action="Calendar">Calendário</a>
@@ -38,7 +52,7 @@
 @if (Perms.Has(Perm.ProjectsManage))
 {
     <div class="row g-3">
-        <form method="post" asp-action="Create" class="col-lg-8"><div class="card"><div class="card-header">Novo projeto</div><div class="card-body row g-2">
+        <form id="novo-projeto" method="post" asp-action="Create" class="col-lg-8"><div class="card"><div class="card-header">Novo projeto</div><div class="card-body row g-2">
             <div class="col-md-6"><label class="form-label small">Nome</label><input name="name" class="form-control" maxlength="200" required /></div>
             <div class="col-md-3"><label class="form-label small">Workspace</label><select name="workspaceId" class="form-select"><option value="">—</option>@foreach (var w in ws) { <option value="@w.Id">@w.Name</option> }</select></div>
             <div class="col-md-3"><label class="form-label small">Responsável</label><select name="ownerId" class="form-select">@foreach (var u in users) { <option value="@u.Id">@u.Name</option> }</select></div>

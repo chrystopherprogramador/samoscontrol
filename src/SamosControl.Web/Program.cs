@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Serilog;
+using ModelContextProtocol.AspNetCore;
 using SamosControl.Application;
 using SamosControl.Web.Infrastructure;
 
@@ -59,7 +60,14 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             }
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthentication()
+    .AddScheme<AuthenticationSchemeOptions, ProjectsChatHandler>(ProjectsChatAuth.Scheme, _ => { });
+builder.Services.AddAuthorization(o => o.AddPolicy(ProjectsChatAuth.Scheme, policy =>
+    policy.AddAuthenticationSchemes(ProjectsChatAuth.Scheme).RequireAuthenticatedUser()));
+builder.Services.AddSingleton<ProjectsChatAuth>();
+builder.Services.AddMcpServer(o => o.ServerInfo = new() { Name = "Samos Projects", Version = "1.0.0" })
+    .WithHttpTransport()
+    .WithTools<ProjectsChatTools>();
 
 builder.Services.AddControllersWithViews(o =>
 {
@@ -109,6 +117,8 @@ app.UseAuthorization();
 app.UseMiddleware<PermissionLoaderMiddleware>();
 
 app.MapControllers();
+if (app.Services.GetRequiredService<ProjectsChatAuth>().Issuer is not null)
+    app.MapMcp("/mcp/projects").RequireAuthorization(ProjectsChatAuth.Scheme).RequireRateLimiting("webhook");
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
 app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
